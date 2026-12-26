@@ -77,3 +77,19 @@ def test_get_storage_factory_and_vercel_files(tmp_path: Path) -> None:
     sql = (ROOT / "supabase" / "migrations" / "001_init.sql").read_text(encoding="utf-8")
     assert "enable row level security" in sql.lower()
     assert "public.bot_sessions" in sql.lower()
+
+
+def test_webhook_singleton_dispatcher_reusable() -> None:
+    """Проверяет, что тёплый Vercel-контейнер не падает с RuntimeError: Router is already attached."""
+    import importlib.util
+
+    if importlib.util.find_spec("aiogram") is None:
+        return
+
+    from api import webhook
+
+    webhook.reset_dispatcher_cache()
+    dp1 = webhook._get_dispatcher()
+    dp2 = webhook._get_dispatcher()
+    assert dp1 is dp2
+

@@ -17,6 +17,19 @@ BTN_RATES = "💱 Курсы ЦБ РФ"
 BTN_LEAD = "📞 Оставить заявку"
 BTN_ADMIN = "💼 Маржа агента (админ)"
 
+MAIN_MENU_BUTTONS: frozenset[str] = frozenset({
+    BTN_CALC,
+    BTN_LOGISTICS,
+    BTN_LINK,
+    BTN_CONTOUR,
+    BTN_BREAKEVEN,
+    BTN_FOREIGN,
+    BTN_DOCS,
+    BTN_RATES,
+    BTN_LEAD,
+    BTN_ADMIN,
+})
+
 
 def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [

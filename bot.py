@@ -60,6 +60,9 @@ async def main() -> None:
     dp = Dispatcher(storage=fsm_storage)
     dp["storage"] = storage
 
+    from api.webhook import _menu_reset_middleware
+    dp.message.outer_middleware(_menu_reset_middleware)
+
     # Порядок важен: link_flow до chat_handler (чтобы вставленная ссылка сразу открывала расчёт!), chat_handler — последним
     dp.include_router(common.router)
     dp.include_router(calc_flow.router)
