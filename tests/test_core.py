@@ -124,6 +124,9 @@ def test_advisor_contours_and_offline_nlp() -> None:
 
     assert match_faq_offline("можно ли платить через A7A5?") is not None
     assert "20 млн" in (match_faq_offline("какой лимит УСН в 2026?") or "")
+    assert "Trading Co." in (match_faq_offline("если в Китае продавец просит перевести на физ лицо") or "")
+    assert "дунка" in (match_faq_offline("оплата на Alipay или личную карту директора в КНР") or "")
+    assert "НБК" in (match_faq_offline("можно ли оплатить в USDT китайскому заводу?") or "")
     q = try_quick_calc_offline("500000 юаней осн", BASE_RATES)
     assert q is not None and "6\u00a0153\u00a0150" in q
 
