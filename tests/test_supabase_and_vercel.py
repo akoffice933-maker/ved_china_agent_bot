@@ -153,3 +153,43 @@ def test_custom_logistics_parser() -> None:
     assert parse_custom_logistics_text("привет без цифр") is None
 
 
+def test_web_api_handlers_and_telegram_init_data_hmac() -> None:
+    import hashlib
+    import hmac
+    import time
+    from urllib.parse import urlencode
+
+    from api import web
+
+    # 1. Verify official Telegram Mini App HMAC-SHA256 signature verification
+    bot_token = "123456:TEST_TOKEN_SECRET"
+    auth_date = str(int(time.time()))
+    user_json = json.dumps({"id": 777, "username": "miniapp_user", "first_name": "Alex"})
+    pairs = {"auth_date": auth_date, "query_id": "AAE123", "user": user_json}
+    data_check_string = "\n".join(f"{k}={pairs[k]}" for k in sorted(pairs))
+    secret_key = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
+    good_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
+
+    valid_init = urlencode({**pairs, "hash": good_hash})
+    verified = web.verify_telegram_init_data(valid_init, bot_token)
+    assert verified is not None and verified["user"]["id"] == 777
+
+    tampered_init = urlencode({**pairs, "hash": "0" * 64})
+    assert web.verify_telegram_init_data(tampered_init, bot_token) is None
+
+    # 2. Verify web API calculators
+    q = web._handle_quote({"amount": 500000, "currency": "CNY", "tax_mode": "osno22", "freight_rub": 400000, "duty_pct": 10})
+    assert q["ok"] is True and len(q["comparison"]) >= 3 and q["result"]["need_unk"] is True
+
+    lg = web._handle_logistics({"amount": 200000, "currency": "CNY", "weight_kg": 500, "is_radioelectronics": True})
+    assert lg["ok"] is True and len(lg["routes"]) == 5
+    assert all(r["customs_fee_rub"] == 73860.0 for r in lg["routes"])
+
+    be = web._handle_breakeven({"revenue_gross_rub": 60000000, "vatable_costs_gross_rub": 38000000, "sales_type": "b2c"})
+    assert be["ok"] is True and len(be["curve"]) > 10
+
+    cnt = web._handle_contour({"tnved_group": "clean", "china_bank": "big4", "tax_mode": "osno22"})
+    assert cnt["ok"] is True and cnt["recommendation"]["contour_code"] == "agent_osno"
+
+
+

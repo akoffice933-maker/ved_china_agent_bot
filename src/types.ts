@@ -1,0 +1,175 @@
+export type Currency = 'CNY' | 'USD' | 'EUR' | 'RUB'
+export type TaxMode = 'osno22' | 'osno10' | 'usn_exempt' | 'usn5' | 'usn7' | 'art150'
+export type ChannelCode = 'bank_a' | 'agent_osno' | 'agent_usn' | 'crypto_v'
+
+export interface RatesData {
+  cny: number
+  usd: number
+  eur: number
+  key_rate: number
+  date: string
+  source: string
+}
+
+export interface FaqItem {
+  id: string
+  title: string
+  keywords: string
+  answer_html: string
+}
+
+export interface CargoProfile {
+  label: string
+  short: string
+  amount_cny: number
+  weight_kg: number
+  volume_m3: number
+  units: number
+  duty_pct: number
+  is_radioelectronics: boolean
+  requires_cz: boolean
+}
+
+export interface BootstrapResponse {
+  ok: boolean
+  knowledge_date: string
+  brand: {
+    name: string
+    subtitle: string
+    bot_username: string
+    bot_url: string
+    contact: string
+    company_name: string
+  }
+  rates: RatesData
+  defaults: {
+    agent_fee_pct: number
+    fx_spread_pct: number
+    duty_pct: number
+    spot_kbk: string
+    cz_code_gross_rub: number
+  }
+  cargo_profiles: Record<string, CargoProfile>
+  faq: FaqItem[]
+}
+
+export interface QuoteResponse {
+  ok: boolean
+  rates_date: string
+  fx_rate: number
+  tax_label: string
+  channel_label: string
+  result: {
+    goods_rub: number
+    spread_rub: number
+    fee_net_rub: number
+    agent_vat_rub: number
+    freight_rub: number
+    customs_value_rub: number
+    duty_rub: number
+    customs_fee_rub: number
+    import_vat_rate_pct: number
+    import_vat_rub: number
+    deductible: boolean
+    cash_out_rub: number
+    net_cost_rub: number
+    pay_infra_nonrecov_rub: number
+    pay_infra_pct: number
+    need_unk: boolean
+    st40_delta_duty_rub: number
+    st40_delta_vat_rub: number
+  }
+  comparison: Array<{
+    label: string
+    channel: ChannelCode
+    net_cost_rub: number
+    cash_out_rub: number
+    pay_infra_nonrecov_rub: number
+    pay_infra_pct: number
+  }>
+}
+
+export interface RouteItem {
+  route: string
+  short: string
+  name: string
+  days_range: string
+  is_eaeu_transit: boolean
+  freight_total_rub: number
+  freight_pre_border_rub: number
+  duty_rub: number
+  customs_fee_rub: number
+  import_vat_rub: number
+  cz_total_rub: number
+  spot_security_deposit_rub: number
+  cash_out_rub: number
+  net_landed_cost_rub: number
+  overhead_pct: number
+  cost_per_kg_rub: number
+  cost_per_unit_rub: number
+}
+
+export interface LogisticsResponse {
+  ok: boolean
+  rates_date: string
+  goods_rub: number
+  amount_cny: number
+  recommended_route: string
+  spot_kbk: string
+  routes: RouteItem[]
+}
+
+export interface BreakevenResponse {
+  ok: boolean
+  result: {
+    revenue_gross_rub: number
+    vatable_costs_gross_rub: number
+    cost_share_pct: number
+    be_5_vs_22_pct: number
+    be_7_vs_22_pct: number
+    profit_on_5_rub: number
+    profit_on_7_rub: number
+    profit_on_22_rub: number
+    recommended_rate: string
+    rationale: string
+  }
+  curve: Array<{
+    share_pct: number
+    profit_5: number
+    profit_7: number
+    profit_22: number
+  }>
+}
+
+export interface ContourResponse {
+  ok: boolean
+  recommendation: {
+    contour_code: string
+    title: string
+    risk_level: 'low' | 'medium' | 'high'
+    summary: string
+    action_items: string[]
+    warnings: string[]
+  }
+}
+
+export interface TnvedHit {
+  code: string
+  title: string
+  duty_rate_raw: string
+  duty_pct: number | null
+  source: string
+}
+
+export interface TnvedResponse {
+  ok: boolean
+  query: string
+  hits: TnvedHit[]
+}
+
+export interface LeadContext {
+  amount?: number
+  currency?: string
+  tax_mode?: string
+  summary?: string
+}

@@ -1,0 +1,594 @@
+"""Публичный REST API для сайта и Telegram Mini App (/api/web).
+
+Использует то же детерминированное ядро 2026 года и ту же БД Supabase, что и Telegram-бот:
+- GET  /api/web                 → курсы ЦБ РФ, справочник FAQ 2026, метаданные бренда
+- POST /api/web {action: ...}   →
+    * quote      : расчёт партии + сравнение 4 платёжных каналов
+    * logistics  : расчёт 5 официальных маршрутов доставки (ПП № 1638, ЧЗ, СПОТ)
+    * breakeven  : УСН 5%/7% vs НДС 22% + кривая прибыли для графика
+    * contour    : подбор официального маршрута (А / Б / В)
+    * tnved      : поиск 10-значного кода ТН ВЭД ЕАЭС в Supabase
+    * faq        : поиск по базе знаний 2026
+    * lead       : сохранение заявки в Supabase CRM + уведомление админу в Telegram
+                   (с опциональной криптографической проверкой Telegram WebApp initData)
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import html as html_lib
+import json
+import logging
+import os
+import sys
+import time
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qsl, urlparse
+
+import httpx
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from config import settings  # noqa: E402
+from core.advisor import recommend_payment_contour  # noqa: E402
+from core.calculator import (  # noqa: E402
+    CHANNEL_META,
+    TAX_META,
+    QuoteInput,
+    calculate_import_quote,
+    calculate_usn_breakeven,
+    compare_channels_for_client,
+)
+from core.cbr_rates import fetch_cbr_rates  # noqa: E402
+from core.knowledge_base import FAQ_ITEMS, KNOWLEDGE_DATE, REGULATION_FACTS  # noqa: E402
+from core.link_scheme import _estimate_freight_usd  # noqa: E402
+from core.logistics import (  # noqa: E402
+    CARGO_PROFILES,
+    CZ_CODE_PRICE_GROSS_2026,
+    ROUTE_META,
+    SPOT_KBK_2026,
+    LandedCostInput,
+    RouteCode,
+    calculate_landed_cost,
+)
+from core.storage import get_storage  # noqa: E402
+from core.tnved_lookup import lookup_tnved  # noqa: E402
+
+logger = logging.getLogger("ved_web_api")
+MAX_BODY_BYTES = 128 * 1024
+_ALL_ROUTES: tuple[RouteCode, ...] = ("sea_rail", "direct_rail", "auto_rf", "auto_eaeu", "air_svo")
+_VALID_CURRENCIES = {"CNY", "USD", "EUR", "RUB"}
+_VALID_TAX_MODES = {"osno22", "osno10", "usn_exempt", "usn5", "usn7", "art150"}
+_VALID_CHANNELS = {"bank_a", "agent_osno", "agent_usn", "crypto_v"}
+
+
+def verify_telegram_init_data(init_data: str, bot_token: str, *, max_age_sec: int = 86400) -> dict[str, Any] | None:
+    """Официальная криптографическая проверка подписи Telegram Mini App initData (HMAC-SHA256)."""
+    if not init_data or not bot_token:
+        return None
+    try:
+        pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    except Exception:
+        return None
+
+    received_hash = pairs.pop("hash", "")
+    if not received_hash:
+        return None
+
+    auth_date_raw = pairs.get("auth_date", "0")
+    if not auth_date_raw.isdigit():
+        return None
+    age = int(time.time()) - int(auth_date_raw)
+    if age < -300 or age > max_age_sec:
+        return None
+
+    data_check_string = "\n".join(f"{k}={pairs[k]}" for k in sorted(pairs.keys()))
+    secret_key = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
+    expected_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    if not hmac.compare_digest(expected_hash, received_hash):
+        return None
+
+    user_raw = pairs.get("user")
+    user_obj: dict[str, Any] = {}
+    if user_raw:
+        try:
+            parsed_user = json.loads(user_raw)
+            if isinstance(parsed_user, dict):
+                user_obj = parsed_user
+        except Exception:
+            user_obj = {}
+    return {"user": user_obj, "auth_date": int(auth_date_raw)}
+
+
+def _clamp_float(val: Any, default: float, lo: float, hi: float) -> float:
+    try:
+        f = float(val)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, f))
+
+
+def _clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        i = int(float(val))
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, i))
+
+
+def _build_bootstrap() -> dict[str, Any]:
+    rates = asyncio.run(fetch_cbr_rates())
+    faq_list = [
+        {
+            "id": key,
+            "title": item["title"],
+            "keywords": item["keywords"],
+            "answer_html": item["answer"],
+        }
+        for key, item in FAQ_ITEMS.items()
+    ]
+    profiles = {
+        k: {
+            "label": v["label"],
+            "short": v["short"],
+            "amount_cny": v["amount_cny"],
+            "weight_kg": v["weight_kg"],
+            "volume_m3": v["volume_m3"],
+            "units": v["units"],
+            "duty_pct": v["duty_pct"],
+            "is_radioelectronics": v["is_radioelectronics"],
+            "requires_cz": v["requires_cz"],
+        }
+        for k, v in CARGO_PROFILES.items()
+    }
+    return {
+        "ok": True,
+        "knowledge_date": KNOWLEDGE_DATE,
+        "brand": {
+            "name": "VedBoten",
+            "subtitle": "ВЭД-Агент КНР · 2026",
+            "bot_username": "@Vedboten_bot",
+            "bot_url": "https://t.me/Vedboten_bot",
+            "contact": settings.company_contact,
+            "company_name": settings.company_name,
+        },
+        "rates": {
+            "cny": rates.cny,
+            "usd": rates.usd,
+            "eur": rates.eur,
+            "key_rate": rates.key_rate,
+            "date": rates.date,
+            "source": rates.source,
+        },
+        "defaults": {
+            "agent_fee_pct": settings.default_agent_fee_pct,
+            "fx_spread_pct": settings.default_fx_spread_pct,
+            "duty_pct": settings.default_duty_pct,
+            "spot_kbk": SPOT_KBK_2026,
+            "cz_code_gross_rub": CZ_CODE_PRICE_GROSS_2026,
+        },
+        "regulations": REGULATION_FACTS,
+        "cargo_profiles": profiles,
+        "faq": faq_list,
+    }
+
+
+def _handle_quote(body: dict[str, Any]) -> dict[str, Any]:
+    rates = asyncio.run(fetch_cbr_rates())
+    currency = str(body.get("currency") or "CNY").upper()
+    if currency not in _VALID_CURRENCIES:
+        currency = "CNY"
+    tax_mode = str(body.get("tax_mode") or "osno22")
+    if tax_mode not in _VALID_TAX_MODES:
+        tax_mode = "osno22"
+    default_ch = "agent_usn" if tax_mode in ("usn_exempt", "usn5", "usn7") else "agent_osno"
+    channel = str(body.get("channel") or default_ch)
+    if channel not in _VALID_CHANNELS:
+        channel = default_ch
+
+    amount = _clamp_float(body.get("amount"), 500_000.0, 100.0, 1_000_000_000.0)
+    freight_rub = _clamp_float(body.get("freight_rub"), 400_000.0, 0.0, 500_000_000.0)
+    duty_pct = _clamp_float(body.get("duty_pct"), 10.0, 0.0, 100.0)
+    agent_fee_pct = _clamp_float(body.get("agent_fee_pct"), settings.default_agent_fee_pct, 0.0, 25.0)
+    fx_spread_pct = _clamp_float(body.get("fx_spread_pct"), settings.default_fx_spread_pct, 0.0, 15.0)
+    fx_rate = rates.rate_for(currency)
+
+    inp = QuoteInput(
+        amount=amount,
+        currency=currency,  # type: ignore[arg-type]
+        fx_rate=fx_rate,
+        channel=channel,  # type: ignore[arg-type]
+        tax_mode=tax_mode,  # type: ignore[arg-type]
+        freight_rub=freight_rub,
+        duty_pct=duty_pct,
+        agent_fee_pct=agent_fee_pct,
+        fx_spread_pct=fx_spread_pct,
+        key_rate_pct=rates.key_rate,
+    )
+    res = calculate_import_quote(inp)
+    comp = compare_channels_for_client(
+        amount=amount,
+        currency=currency,  # type: ignore[arg-type]
+        fx_rate=fx_rate,
+        tax_mode=tax_mode,  # type: ignore[arg-type]
+        freight_rub=freight_rub,
+        duty_pct=duty_pct,
+        agent_fee_pct=agent_fee_pct,
+        fx_spread_pct=fx_spread_pct,
+    )
+
+    return {
+        "ok": True,
+        "rates_date": rates.date,
+        "fx_rate": fx_rate,
+        "tax_label": TAX_META[tax_mode]["label"],  # type: ignore[index]
+        "channel_label": CHANNEL_META[channel]["short"],  # type: ignore[index]
+        "result": {
+            "goods_rub": round(res.goods_rub, 2),
+            "spread_rub": round(res.spread_rub, 2),
+            "fee_net_rub": round(res.fee_net_rub, 2),
+            "agent_vat_rub": round(res.agent_vat_rub, 2),
+            "freight_rub": round(res.freight_rub, 2),
+            "customs_value_rub": round(res.customs_value_rub, 2),
+            "duty_rub": round(res.duty_rub, 2),
+            "customs_fee_rub": round(res.customs_fee_rub, 2),
+            "import_vat_rate_pct": res.import_vat_rate_pct,
+            "import_vat_rub": round(res.import_vat_rub, 2),
+            "deductible": res.deductible,
+            "cash_out_rub": round(res.cash_out_rub, 2),
+            "net_cost_rub": round(res.net_cost_rub, 2),
+            "pay_infra_nonrecov_rub": round(res.pay_infra_nonrecov_rub, 2),
+            "pay_infra_pct": round(res.pay_infra_pct, 2),
+            "need_unk": res.need_unk,
+            "st40_delta_duty_rub": round(res.st40_delta_duty_rub, 2),
+            "st40_delta_vat_rub": round(res.st40_delta_vat_rub, 2),
+        },
+        "comparison": [
+            {
+                "label": lbl,
+                "channel": r.input.channel,
+                "net_cost_rub": round(r.net_cost_rub, 2),
+                "cash_out_rub": round(r.cash_out_rub, 2),
+                "pay_infra_nonrecov_rub": round(r.pay_infra_nonrecov_rub, 2),
+                "pay_infra_pct": round(r.pay_infra_pct, 2),
+            }
+            for lbl, r in comp
+        ],
+    }
+
+
+def _handle_logistics(body: dict[str, Any]) -> dict[str, Any]:
+    rates = asyncio.run(fetch_cbr_rates())
+    currency = str(body.get("currency") or "CNY").upper()
+    if currency not in _VALID_CURRENCIES:
+        currency = "CNY"
+    tax_mode = str(body.get("tax_mode") or "osno22")
+    if tax_mode not in _VALID_TAX_MODES:
+        tax_mode = "osno22"
+
+    amount = _clamp_float(body.get("amount"), 500_000.0, 100.0, 1_000_000_000.0)
+    weight_kg = _clamp_float(body.get("weight_kg"), 1_500.0, 1.0, 500_000.0)
+    volume_m3 = _clamp_float(body.get("volume_m3"), max(0.2, round(weight_kg / 250.0, 2)), 0.05, 5_000.0)
+    units = _clamp_int(body.get("units"), 1_000, 1, 10_000_000)
+    duty_pct = _clamp_float(body.get("duty_pct"), 10.0, 0.0, 100.0)
+    is_radio = bool(body.get("is_radioelectronics", False))
+    requires_cz = bool(body.get("requires_cz", False))
+    agent_osno = tax_mode in ("osno22", "osno10", "art150")
+
+    goods_rub = amount * rates.rate_for(currency)
+    amount_cny = goods_rub / rates.cny
+
+    routes_out = []
+    for route in _ALL_ROUTES:
+        freight_usd = _estimate_freight_usd(route, weight_kg, volume_m3)
+        svh = 15_000.0 + min(30_000.0, weight_kg * 8.0) if route != "air_svo" else max(12_000.0, weight_kg * 28.54 + 905.0)
+        res = calculate_landed_cost(
+            LandedCostInput(
+                route=route,
+                amount_cny=amount_cny,
+                weight_kg=weight_kg,
+                volume_m3=volume_m3,
+                units=units,
+                freight_total_usd=freight_usd,
+                duty_pct=duty_pct,
+                tax_mode=tax_mode,  # type: ignore[arg-type]
+                is_radioelectronics=is_radio,
+                requires_cz=requires_cz,
+                svh_terminal_rub=svh,
+                eaeu_broker_svh_rub=35_000.0 if route == "auto_eaeu" else 0.0,
+                cert_rub=55_000.0 if is_radio else 25_000.0,
+                cny_rate=rates.cny,
+                usd_rate=rates.usd,
+                agent_fee_pct=settings.default_agent_fee_pct,
+                fx_spread_pct=settings.default_fx_spread_pct,
+                agent_on_osno=agent_osno,
+                key_rate_pct=rates.key_rate,
+            )
+        )
+        routes_out.append({
+            "route": res.route,
+            "short": ROUTE_META[res.route]["short"],
+            "name": res.route_name,
+            "days_range": res.days_range,
+            "is_eaeu_transit": res.is_eaeu_transit,
+            "freight_total_rub": round(res.freight_total_rub, 2),
+            "freight_pre_border_rub": round(res.freight_pre_border_rub, 2),
+            "duty_rub": round(res.duty_rub, 2),
+            "customs_fee_rub": round(res.customs_fee_rub, 2),
+            "import_vat_rub": round(res.import_vat_rub, 2),
+            "cz_total_rub": round(res.cz_codes_rub + res.cz_label_rub, 2),
+            "spot_security_deposit_rub": round(res.spot_security_deposit_rub, 2),
+            "cash_out_rub": round(res.cash_out_rub, 2),
+            "net_landed_cost_rub": round(res.net_landed_cost_rub, 2),
+            "overhead_pct": round(res.overhead_pct_of_goods, 1),
+            "cost_per_kg_rub": round(res.cost_per_kg_rub, 2),
+            "cost_per_unit_rub": round(res.cost_per_unit_rub, 2),
+        })
+
+    best = min(routes_out, key=lambda r: r["net_landed_cost_rub"])
+    return {
+        "ok": True,
+        "rates_date": rates.date,
+        "goods_rub": round(goods_rub, 2),
+        "amount_cny": round(amount_cny, 2),
+        "recommended_route": best["route"],
+        "spot_kbk": SPOT_KBK_2026,
+        "routes": routes_out,
+    }
+
+
+def _handle_breakeven(body: dict[str, Any]) -> dict[str, Any]:
+    revenue = _clamp_float(body.get("revenue_gross_rub"), 50_000_000.0, 100_000.0, 5_000_000_000.0)
+    costs = _clamp_float(body.get("vatable_costs_gross_rub"), 30_000_000.0, 10_000.0, revenue * 1.5)
+    sales_type = "b2b" if str(body.get("sales_type") or "b2c").lower() == "b2b" else "b2c"
+    usn_obj = "d6" if str(body.get("usn_tax_object") or "dr15").lower() == "d6" else "dr15"
+
+    be = calculate_usn_breakeven(
+        revenue_gross_rub=revenue,
+        vatable_costs_gross_rub=costs,
+        sales_type=sales_type,  # type: ignore[arg-type]
+        usn_tax_object=usn_obj,  # type: ignore[arg-type]
+    )
+    curve = []
+    for pct in range(10, 95, 5):
+        c_val = revenue * (pct / 100.0)
+        pt = calculate_usn_breakeven(
+            revenue_gross_rub=revenue,
+            vatable_costs_gross_rub=c_val,
+            sales_type=sales_type,  # type: ignore[arg-type]
+            usn_tax_object=usn_obj,  # type: ignore[arg-type]
+        )
+        curve.append({
+            "share_pct": pct,
+            "profit_5": round(pt.profit_on_5_rub / 1_000_000.0, 2),
+            "profit_7": round(pt.profit_on_7_rub / 1_000_000.0, 2),
+            "profit_22": round(pt.profit_on_22_rub / 1_000_000.0, 2),
+        })
+
+    return {
+        "ok": True,
+        "result": {
+            "revenue_gross_rub": round(be.revenue_gross_rub, 2),
+            "vatable_costs_gross_rub": round(be.vatable_costs_gross_rub, 2),
+            "cost_share_pct": round(be.cost_share_pct, 1),
+            "be_5_vs_22_pct": round(be.be_5_vs_22_pct, 1),
+            "be_7_vs_22_pct": round(be.be_7_vs_22_pct, 1),
+            "profit_on_5_rub": round(be.profit_on_5_rub, 2),
+            "profit_on_7_rub": round(be.profit_on_7_rub, 2),
+            "profit_on_22_rub": round(be.profit_on_22_rub, 2),
+            "recommended_rate": be.recommended_rate,
+            "rationale": be.rationale,
+        },
+        "curve": curve,
+    }
+
+
+def _handle_contour(body: dict[str, Any]) -> dict[str, Any]:
+    tnved_group = str(body.get("tnved_group") or "clean")
+    if tnved_group not in ("clean", "dual", "sanct"):
+        tnved_group = "clean"
+    china_bank = str(body.get("china_bank") or "big4")
+    if china_bank not in ("vtb", "regional", "big4"):
+        china_bank = "big4"
+    tax_mode = str(body.get("tax_mode") or "osno22")
+    if tax_mode not in _VALID_TAX_MODES:
+        tax_mode = "osno22"
+    amount_rub = _clamp_float(body.get("amount_rub"), 6_000_000.0, 10_000.0, 5_000_000_000.0)
+    need_speed = bool(body.get("need_speed", False))
+
+    rec = recommend_payment_contour(
+        tnved_group=tnved_group,
+        china_bank=china_bank,
+        tax_mode=tax_mode,  # type: ignore[arg-type]
+        amount_rub=amount_rub,
+        need_speed=need_speed,
+    )
+    return {
+        "ok": True,
+        "recommendation": {
+            "contour_code": rec.contour_code,
+            "title": rec.title,
+            "risk_level": rec.risk_level,
+            "summary": rec.summary,
+            "action_items": rec.action_items,
+            "warnings": rec.warnings,
+        },
+    }
+
+
+def _handle_tnved(body: dict[str, Any]) -> dict[str, Any]:
+    query = str(body.get("query") or "").strip()[:120]
+    limit = _clamp_int(body.get("limit"), 6, 1, 15)
+    hits = lookup_tnved(query, settings.tnved_db_path, limit=limit) if query else []
+    return {
+        "ok": True,
+        "query": query,
+        "hits": [
+            {
+                "code": h.code,
+                "title": h.title,
+                "duty_rate_raw": h.duty_rate_raw,
+                "duty_pct": h.duty_pct,
+                "source": h.source,
+            }
+            for h in hits
+        ],
+    }
+
+
+def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
+    contact = str(body.get("contact") or "").strip()[:160]
+    if len(contact) < 3:
+        return {"ok": False, "error": "Укажите корректный контакт (телефон, Telegram или email)."}
+
+    company_name = str(body.get("company_name") or "").strip()[:160]
+    comment = str(body.get("comment") or "").strip()[:800]
+    currency = str(body.get("currency") or "CNY").upper()[:8]
+    tax_mode = str(body.get("tax_mode") or "osno22")[:24]
+    amount_raw = body.get("amount")
+    amount: float | None = _clamp_float(amount_raw, 0.0, 0.0, 1_000_000_000.0) if amount_raw else None
+
+    # Криптографическая проверка Telegram Mini App initData (если отправлено из @Vedboten_bot)
+    tg_user_id = 0
+    tg_username = ""
+    source_channel = "web_site"
+    init_data = str(body.get("telegram_init_data") or "").strip()
+    verified = verify_telegram_init_data(init_data, settings.bot_token) if init_data else None
+    if verified and verified.get("user"):
+        u = verified["user"]
+        tg_user_id = int(u.get("id") or 0)
+        tg_username = str(u.get("username") or "")[:64]
+        source_channel = "telegram_mini_app"
+
+    storage = get_storage(
+        db_path=settings.db_path,
+        supabase_url=settings.supabase_url,
+        supabase_service_role_key=settings.supabase_service_role_key,
+    )
+    lead_id = storage.add_lead(
+        tg_user_id=tg_user_id,
+        tg_username=tg_username,
+        contact=contact,
+        company_name=company_name,
+        amount=amount,
+        currency=currency,
+        tax_mode=tax_mode,
+        channel=source_channel,
+        comment=comment,
+    )
+
+    # Уведомление админу в Telegram (best-effort, строго с HTML-экранированием)
+    if settings.bot_token:
+        badge = "Telegram Mini App" if source_channel == "telegram_mini_app" else "Сайт VedBoten"
+        admin_msg = (
+            f"🌐 <b>Новая заявка #{lead_id} ({badge})</b>\n"
+            f"Компания: {html_lib.escape(company_name or '—')}\n"
+            f"Контакт: {html_lib.escape(contact)}"
+            + (f" (@{html_lib.escape(tg_username)})" if tg_username else "")
+            + "\n"
+            f"Сделка: {html_lib.escape(f'{amount:,.0f} {currency}' if amount else '—')} | {html_lib.escape(tax_mode)}\n"
+            f"Комментарий: {html_lib.escape(comment or '—')}"
+        )
+        targets: list[int | str] = list(settings.admin_user_ids)
+        if settings.admin_chat_id:
+            targets.append(settings.admin_chat_id)
+        for target in targets:
+            try:
+                httpx.post(
+                    f"https://api.telegram.org/bot{settings.bot_token}/sendMessage",
+                    json={"chat_id": target, "text": admin_msg, "parse_mode": "HTML"},
+                    timeout=5.0,
+                )
+            except Exception as exc:
+                logger.warning("Admin notify failed for web lead #%s: %s", lead_id, exc)
+
+    return {"ok": True, "lead_id": lead_id, "source": source_channel}
+
+
+def _resolve_cors_origin(req_origin: str) -> str | None:
+    if not req_origin:
+        return None
+    allowed = set()
+    pub = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    if pub:
+        allowed.add(pub)
+    allowed.add("https://ved-china-agent-bot.vercel.app")
+    parsed = urlparse(req_origin)
+    if req_origin.rstrip("/") in allowed:
+        return req_origin.rstrip("/")
+    if parsed.hostname in ("localhost", "127.0.0.1"):
+        return req_origin.rstrip("/")
+    return None
+
+
+class handler(BaseHTTPRequestHandler):
+    def _reply(self, code: int, payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        origin = _resolve_cors_origin(self.headers.get("Origin", ""))
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        origin = _resolve_cors_origin(self.headers.get("Origin", ""))
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Vary", "Origin")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        try:
+            self._reply(200, _build_bootstrap())
+        except Exception as exc:
+            logger.exception("Web API GET error: %s", exc)
+            self._reply(500, {"ok": False, "error": "Internal error"})
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0 or length > MAX_BODY_BYTES:
+            self._reply(400, {"ok": False, "error": "Invalid body length"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(body, dict):
+                raise ValueError("JSON body must be an object")
+        except Exception:
+            self._reply(400, {"ok": False, "error": "Invalid JSON"})
+            return
+
+        action = str(body.get("action") or "").strip().lower()
+        handlers_map = {
+            "quote": _handle_quote,
+            "logistics": _handle_logistics,
+            "breakeven": _handle_breakeven,
+            "contour": _handle_contour,
+            "tnved": _handle_tnved,
+            "lead": _handle_lead,
+        }
+        fn = handlers_map.get(action)
+        if not fn:
+            self._reply(400, {"ok": False, "error": f"Unknown action: {action}"})
+            return
+
+        try:
+            res = fn(body)
+            status = 200 if res.get("ok", True) else 400
+            self._reply(status, res)
+        except Exception as exc:
+            logger.exception("Web API POST %s error: %s", action, exc)
+            self._reply(500, {"ok": False, "error": "Calculation error"})

@@ -26,6 +26,7 @@ _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.
 
 BOT_COMMANDS = [
     {"command": "start", "description": "Главное меню и курсы ЦБ РФ"},
+    {"command": "app", "description": "Веб-калькулятор с графиками (Mini App)"},
     {"command": "link", "description": "Расчёт по ссылке или скриншоту + схема"},
     {"command": "calc", "description": "Пошаговый расчёт партии и КП (.docx)"},
     {"command": "logistics", "description": "Доставка и таможня (5 маршрутов 2026)"},

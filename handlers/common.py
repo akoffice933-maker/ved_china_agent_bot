@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html as html_lib
 import logging
+import os
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
@@ -13,7 +14,7 @@ from aiogram.types import CallbackQuery, Message
 from config import settings
 from core.cbr_rates import fetch_cbr_rates
 from core.storage import Storage
-from keyboards.menus import BTN_LEAD, BTN_RATES, cancel_kb, main_menu_kb
+from keyboards.menus import BTN_LEAD, BTN_RATES, cancel_kb, main_menu_kb, webapp_inline_kb
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -49,6 +50,25 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
         "• <i>«Можно ли платить через A7A5?»</i>"
     )
     await message.answer(text, parse_mode="HTML", reply_markup=main_menu_kb(is_admin(message.from_user.id)))
+    webapp_url = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
+    if webapp_url.startswith("https://"):
+        await message.answer(
+            "🌐 <b>Интерактивный веб-калькулятор с графиками (Mini App):</b>\n"
+            "Сравнение 4 платёжных каналов, 5 маршрутов доставки, УСН 5%/7% vs НДС 22% и поиск ТН ВЭД — прямо в Telegram.",
+            parse_mode="HTML",
+            reply_markup=webapp_inline_kb(webapp_url),
+        )
+
+
+@router.message(Command("app"))
+async def cmd_app(message: Message) -> None:
+    webapp_url = os.getenv("PUBLIC_BASE_URL", "https://ved-china-agent-bot.vercel.app").strip().rstrip("/")
+    await message.answer(
+        "🌐 <b>VedBoten WebApp — калькулятор ВЭД РФ → Китай (2026)</b>\n"
+        "Нажмите кнопку ниже, чтобы открыть интерактивный калькулятор с графиками внутри Telegram:",
+        parse_mode="HTML",
+        reply_markup=webapp_inline_kb(webapp_url),
+    )
 
 
 @router.message(Command("help"))

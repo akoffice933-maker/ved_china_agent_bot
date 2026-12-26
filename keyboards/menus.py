@@ -4,6 +4,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
 BTN_CALC = "🧮 Расчёт платежа (КП)"
@@ -57,6 +58,12 @@ def link_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
 def cancel_kb(label: str = "❌ Отмена") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=label, callback_data="fsm:cancel")],
+    ])
+
+
+def webapp_inline_kb(webapp_url: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🌐 Открыть Веб-калькулятор (Mini App)", web_app=WebAppInfo(url=webapp_url))],
     ])
 
 

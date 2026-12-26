@@ -1,9 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "functions": {
     "api/webhook.py": { "maxDuration": 60 },
     "api/mcp.py": { "maxDuration": 60 },
+    "api/web.py": { "maxDuration": 30 },
     "api/health.py": { "maxDuration": 15 },
     "api/set_webhook.py": { "maxDuration": 15 }
   },
@@ -11,14 +15,23 @@
     { "source": "/health", "destination": "/api/health" },
     { "source": "/webhook", "destination": "/api/webhook" },
     { "source": "/mcp", "destination": "/api/mcp" },
-    { "source": "/set-webhook", "destination": "/api/set_webhook" }
+    { "source": "/set-webhook", "destination": "/api/set_webhook" },
+    { "source": "/api/web", "destination": "/api/web" }
   ],
   "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
     {
       "source": "/(.*)",
       "headers": [
         { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
       ]
     }
