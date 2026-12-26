@@ -1,31 +1,37 @@
-"""Свободный чат с ИИ-агентом (fallback router — подключается последним!)."""
+"""Свободный чат с ИИ-агентом (fallback router — подключается последним!).
+
+История диалога хранится в FSMContext (`bot_sessions.data_json` в Supabase на Vercel),
+поэтому контекст разговора не теряется при cold start / смене serverless-контейнера.
+"""
 from __future__ import annotations
 
-from collections import defaultdict
-
 from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 
 from core.llm_agent import llm_agent
 
 router = Router()
 
-# Простая история последних сообщений в памяти (на один процесс)
-_HISTORY: dict[int, list[dict[str, str]]] = defaultdict(list)
+MAX_HISTORY_MESSAGES = 8
 
 
 @router.message(F.text & ~F.text.startswith("/"))
-async def free_chat(message: Message) -> None:
-    uid = message.from_user.id
+async def free_chat(message: Message, state: FSMContext) -> None:
     user_text = (message.text or "").strip()
     if not user_text:
         return
 
+    data = await state.get_data()
+    history_raw = data.get("chat_history")
+    history: list[dict[str, str]] = list(history_raw) if isinstance(history_raw, list) else []
+
     wait = await message.answer("⏳ Думаю / считаю…")
-    reply = await llm_agent.answer(user_text, _HISTORY[uid])
-    _HISTORY[uid].append({"role": "user", "content": user_text})
-    _HISTORY[uid].append({"role": "assistant", "content": reply})
-    _HISTORY[uid] = _HISTORY[uid][-8:]
+    reply = await llm_agent.answer(user_text, history)
+
+    history.append({"role": "user", "content": user_text[:1000]})
+    history.append({"role": "assistant", "content": reply[:1500]})
+    await state.update_data(chat_history=history[-MAX_HISTORY_MESSAGES:])
 
     # Telegram ограничивает сообщение 4096 символами
     chunk = reply[:4000]

@@ -15,7 +15,7 @@ from core.calculator import (
     fmt_rub,
 )
 from core.storage import Storage
-from keyboards.menus import BTN_BREAKEVEN, BTN_FOREIGN, sales_type_kb, usn_object_kb
+from keyboards.menus import BTN_BREAKEVEN, BTN_FOREIGN, cancel_kb, sales_type_kb, usn_object_kb
 
 router = Router()
 
@@ -69,6 +69,7 @@ async def be_obj(cb: CallbackQuery, state: FSMContext) -> None:
     await cb.message.answer(
         "Шаг 3/4: Годовая выручка с НДС (в ₽). Например, <code>50000000</code> (50 млн):",
         parse_mode="HTML",
+        reply_markup=cancel_kb(),
     )
     await cb.answer()
 
@@ -77,7 +78,7 @@ async def be_obj(cb: CallbackQuery, state: FSMContext) -> None:
 async def be_rev(message: Message, state: FSMContext) -> None:
     val = _parse_rub(message.text or "")
     if not val:
-        await message.answer("Введите сумму в рублях (например, <code>50000000</code>):", parse_mode="HTML")
+        await message.answer("Введите сумму в рублях (например, <code>50000000</code>):", parse_mode="HTML", reply_markup=cancel_kb())
         return
     await state.update_data(revenue=val)
     await state.set_state(BreakevenStates.costs)
@@ -85,6 +86,7 @@ async def be_rev(message: Message, state: FSMContext) -> None:
         "Шаг 4/4: Годовая сумма импорта + облагаемых закупок с НДС 22% (в ₽).\n"
         "Например, <code>30000000</code>:",
         parse_mode="HTML",
+        reply_markup=cancel_kb(),
     )
 
 
@@ -137,6 +139,7 @@ async def start_foreign(message: Message, state: FSMContext) -> None:
         "ООО РФ (<b>даже на УСН ≤20 млн или 5%</b>!) обязано удержать <b>НДС 22/122</b>.\n\n"
         "Введите сумму вознаграждения иностранного агента в рублях (например, <code>155367</code>):",
         parse_mode="HTML",
+        reply_markup=cancel_kb(),
     )
 
 

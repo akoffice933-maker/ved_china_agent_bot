@@ -9,11 +9,13 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 
-from core.storage import csv_safe_cell
+from core.storage import VALID_LEAD_STATUSES, csv_safe_cell
 
 
 class SupabaseStorage:
@@ -114,6 +116,132 @@ class SupabaseStorage:
             r.raise_for_status()
             rows = r.json()
             return rows if isinstance(rows, list) else []
+
+    def get_lead(self, lead_id: int) -> dict[str, Any] | None:
+        with self._client() as cli:
+            r = cli.get(
+                f"{self.rest_url}/leads",
+                headers=self._headers(),
+                params={"select": "*", "id": f"eq.{int(lead_id)}", "limit": "1"},
+            )
+            r.raise_for_status()
+            rows = r.json()
+            return rows[0] if isinstance(rows, list) and rows else None
+
+    def update_lead_status(self, lead_id: int, status: str) -> bool:
+        if status not in VALID_LEAD_STATUSES:
+            raise ValueError(f"Недопустимый статус заявки: {status}")
+        with self._client() as cli:
+            r = cli.patch(
+                f"{self.rest_url}/leads",
+                headers=self._headers(prefer="return=representation"),
+                params={"id": f"eq.{int(lead_id)}"},
+                json={"status": status},
+            )
+            r.raise_for_status()
+            rows = r.json()
+            return bool(isinstance(rows, list) and rows)
+
+    def get_cached_cbr_rates(self, max_age_sec: int = 14400) -> dict[str, Any] | None:
+        with self._client() as cli:
+            r = cli.get(
+                f"{self.rest_url}/cbr_rates_cache",
+                headers=self._headers(),
+                params={"select": "rate_date,cny,usd,eur,key_rate,updated_at", "id": "eq.1", "limit": "1"},
+            )
+            r.raise_for_status()
+            rows = r.json()
+            if not isinstance(rows, list) or not rows:
+                return None
+            row = rows[0]
+            updated_raw = str(row.get("updated_at") or "")
+            if updated_raw:
+                try:
+                    dt = datetime.fromisoformat(updated_raw.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    age = (datetime.now(timezone.utc) - dt).total_seconds()
+                    if age > max_age_sec:
+                        return None
+                except ValueError:
+                    return None
+            return row
+
+    def save_cached_cbr_rates(
+        self,
+        *,
+        rate_date: str,
+        cny: float,
+        usd: float,
+        eur: float,
+        key_rate: float,
+    ) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._client() as cli:
+            r = cli.post(
+                f"{self.rest_url}/cbr_rates_cache",
+                headers=self._headers(prefer="resolution=merge-duplicates,return=minimal"),
+                params={"on_conflict": "id"},
+                json={
+                    "id": 1,
+                    "rate_date": rate_date,
+                    "cny": round(cny, 6),
+                    "usd": round(usd, 6),
+                    "eur": round(eur, 6),
+                    "key_rate": round(key_rate, 3),
+                    "updated_at": now_iso,
+                },
+            )
+            r.raise_for_status()
+
+    def search_tnved(self, query: str, *, limit: int = 3) -> list[dict[str, Any]]:
+        clean = re.sub(r"[^\w\sа-яА-ЯёЁ-]", " ", query or "").strip()
+        if not clean:
+            return []
+        tokens = [t for t in clean.split() if len(t) >= 2][:6]
+        if not tokens:
+            return []
+        with self._client() as cli:
+            # 1. Полнотекстовый индекс PostgreSQL (russian tsvector)
+            r = cli.get(
+                f"{self.rest_url}/tnved_codes",
+                headers=self._headers(),
+                params={
+                    "select": "code,title,duty_rate_raw,duty_pct,source",
+                    "search_vec": f"plfts(russian).{' '.join(tokens)}",
+                    "limit": str(limit),
+                },
+            )
+            if r.status_code == 200:
+                rows = r.json()
+                if isinstance(rows, list) and rows:
+                    return rows
+
+            # 2. Fallback: поиск по подстроке токенов (работает для английских названий и кодов)
+            or_clauses: list[str] = []
+            for tok in tokens[:4]:
+                safe_tok = tok.replace(",", "").replace("(", "").replace(")", "").replace("*", "")
+                if not safe_tok:
+                    continue
+                if safe_tok.isdigit():
+                    or_clauses.append(f"code.ilike.{safe_tok}*")
+                else:
+                    or_clauses.append(f"title.ilike.*{safe_tok}*")
+            if not or_clauses:
+                return []
+            r2 = cli.get(
+                f"{self.rest_url}/tnved_codes",
+                headers=self._headers(),
+                params={
+                    "select": "code,title,duty_rate_raw,duty_pct,source",
+                    "or": f"({','.join(or_clauses)})",
+                    "limit": str(limit),
+                },
+            )
+            if r2.status_code == 200:
+                rows2 = r2.json()
+                return rows2 if isinstance(rows2, list) else []
+            return []
 
     def stats(self) -> dict[str, int]:
         with self._client() as cli:

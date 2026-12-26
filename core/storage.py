@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import Any
 
 
+VALID_LEAD_STATUSES: tuple[str, ...] = ("new", "in_progress", "won", "lost")
+
+
 def csv_safe_cell(val: Any) -> Any:
     """Защита от CSV Formula Injection / Excel DDE (CWE-1236)."""
     if val is None:
@@ -101,6 +104,18 @@ class Storage:
                 "SELECT * FROM leads ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def get_lead(self, lead_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM leads WHERE id = ?", (int(lead_id),)).fetchone()
+            return dict(row) if row else None
+
+    def update_lead_status(self, lead_id: int, status: str) -> bool:
+        if status not in VALID_LEAD_STATUSES:
+            raise ValueError(f"Недопустимый статус заявки: {status}")
+        with self._connect() as conn:
+            cur = conn.execute("UPDATE leads SET status = ? WHERE id = ?", (status, int(lead_id)))
+            return cur.rowcount > 0
 
     def stats(self) -> dict[str, int]:
         with self._connect() as conn:

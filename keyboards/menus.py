@@ -54,12 +54,28 @@ def link_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
     ])
 
 
+def cancel_kb(label: str = "❌ Отмена") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, callback_data="fsm:cancel")],
+    ])
+
+
 def logistics_profiles_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✏️ Рассчитать свою партию", callback_data="logp:custom")],
         [InlineKeyboardButton(text="📦 Малый 500 кг (электроника, 200k CNY)", callback_data="logp:small_500kg")],
         [InlineKeyboardButton(text="📊 Эталон LCL 1,5 т (500k CNY)", callback_data="logp:lcl_500k")],
         [InlineKeyboardButton(text="🚢 FCL 40'HQ 18 т (2,0 млн CNY)", callback_data="logp:fcl_40hq")],
         [InlineKeyboardButton(text="📋 Сборы ПП № 1638 + ЧЗ + СПОТ", callback_data="logp:refs")],
+    ])
+
+
+def logistics_custom_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
+    toggle_label = "🔁 Пересчитать на УСН (б/в)" if tax_mode in ("osno22", "osno10", "art150") else "🔁 Пересчитать на ОСНО 22%"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=toggle_label, callback_data="logc:toggle_tax")],
+        [InlineKeyboardButton(text="✏️ Изменить параметры партии", callback_data="logc:edit")],
+        [InlineKeyboardButton(text="📞 Оставить заявку на расчёт", callback_data="logc:lead")],
     ])
 
 
@@ -162,8 +178,52 @@ def usn_object_kb() -> InlineKeyboardMarkup:
     ])
 
 
+LEAD_STATUS_LABELS: dict[str, str] = {
+    "new": "🆕 Новая",
+    "in_progress": "⏳ В работе",
+    "won": "✅ Сделка",
+    "lost": "❌ Отказ",
+}
+
+
 def admin_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📋 Последние заявки (CRM)", callback_data="adm:leads")],
+        [InlineKeyboardButton(text="🧮 Калькулятор маржи агента", callback_data="adm:margin")],
         [InlineKeyboardButton(text="📊 Статистика заявок и расчётов", callback_data="adm:stats")],
         [InlineKeyboardButton(text="📥 Выгрузить заявки (CSV)", callback_data="adm:csv")],
+    ])
+
+
+def admin_leads_list_kb(leads: list[dict]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for lead in leads[:10]:
+        lid = lead.get("id")
+        st = str(lead.get("status") or "new")
+        icon = {"new": "🆕", "in_progress": "⏳", "won": "✅", "lost": "❌"}.get(st, "•")
+        label_name = str(lead.get("company_name") or lead.get("contact") or "Без имени")[:26]
+        rows.append([
+            InlineKeyboardButton(text=f"{icon} #{lid} · {label_name}", callback_data=f"adm:lead:{lid}")
+        ])
+    rows.append([InlineKeyboardButton(text="🔄 Обновить список", callback_data="adm:leads")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_lead_detail_kb(lead_id: int, current_status: str) -> InlineKeyboardMarkup:
+    statuses = [
+        ("new", "🆕 Новая"),
+        ("in_progress", "⏳ В работе"),
+        ("won", "✅ Сделка"),
+        ("lost", "❌ Отказ"),
+    ]
+    btn_row1 = []
+    btn_row2 = []
+    for idx, (code, label) in enumerate(statuses):
+        txt = f"[{label}]" if code == current_status else label
+        btn = InlineKeyboardButton(text=txt, callback_data=f"adm:st:{lead_id}:{code}")
+        (btn_row1 if idx < 2 else btn_row2).append(btn)
+    return InlineKeyboardMarkup(inline_keyboard=[
+        btn_row1,
+        btn_row2,
+        [InlineKeyboardButton(text="⬅️ К списку заявок", callback_data="adm:leads")],
     ])

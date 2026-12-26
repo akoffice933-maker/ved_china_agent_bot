@@ -32,6 +32,8 @@ def test_supabase_storage_postgrest_contract() -> None:
                 "amount": 500000, "currency": "CNY", "tax_mode": "osno22",
                 "channel": "link_calc", "comment": "ok", "status": "new",
             }])
+        if req.method == "PATCH" and path.endswith("/leads"):
+            return httpx.Response(200, json=[{"id": 42, "status": "in_progress"}])
         if req.method == "POST" and path.endswith("/calc_logs"):
             return httpx.Response(201)
         if req.method == "GET" and path.endswith("/v_bot_stats"):
@@ -40,6 +42,18 @@ def test_supabase_storage_postgrest_contract() -> None:
             return httpx.Response(201)
         if req.method == "GET" and path.endswith("/bot_sessions"):
             return httpx.Response(200, json=[{"state_name": "LinkFSM:waiting_refine", "data_json": {"qty": 500}}])
+        if req.method == "POST" and path.endswith("/cbr_rates_cache"):
+            return httpx.Response(201)
+        if req.method == "GET" and path.endswith("/cbr_rates_cache"):
+            return httpx.Response(200, json=[{
+                "rate_date": "23.12.2026", "cny": 12.3063, "usd": 82.7624, "eur": 88.6137,
+                "key_rate": 14.0, "updated_at": "2099-01-01T00:00:00+00:00",
+            }])
+        if req.method == "GET" and path.endswith("/tnved_codes"):
+            return httpx.Response(200, json=[{
+                "code": "8518309500", "title": "Наушники TWS Bluetooth",
+                "duty_rate_raw": "0%", "duty_pct": 0.0, "source": "ЕТТ ЕАЭС 2026",
+            }])
         return httpx.Response(404)
 
     store = SupabaseStorage(
@@ -51,6 +65,8 @@ def test_supabase_storage_postgrest_contract() -> None:
     assert store.add_lead(1001, "ivan", "@ivan", "ООО Тест", 500000, "CNY", "osno22", "link_calc", "ok") == 42
     store.log_calc(1001, "product_link", {"qty": 500})
     assert store.list_leads(limit=5)[0]["contact"] == "@ivan"
+    assert store.get_lead(42)["id"] == 42
+    assert store.update_lead_status(42, "in_progress") is True
     assert store.stats() == {"leads": 7, "calcs": 25, "unique_users": 5}
     csv_bytes = store.export_leads_csv()
     assert csv_bytes.startswith(b"\xef\xbb\xbf") and b"@ivan" in csv_bytes
@@ -58,6 +74,13 @@ def test_supabase_storage_postgrest_contract() -> None:
     store.save_session("1:2:3:0:default", "LinkFSM:waiting_refine", {"qty": 500})
     st_name, st_data = store.load_session("1:2:3:0:default")
     assert st_name == "LinkFSM:waiting_refine" and st_data == {"qty": 500}
+
+    store.save_cached_cbr_rates(rate_date="23.12.2026", cny=12.3063, usd=82.7624, eur=88.6137, key_rate=14.0)
+    cached_cbr = store.get_cached_cbr_rates()
+    assert cached_cbr is not None and float(cached_cbr["cny"]) == 12.3063
+
+    tnved_hits = store.search_tnved("наушники TWS", limit=3)
+    assert len(tnved_hits) == 1 and tnved_hits[0]["code"] == "8518309500"
 
 
 def test_get_storage_factory_and_vercel_files(tmp_path: Path) -> None:
@@ -92,4 +115,41 @@ def test_webhook_singleton_dispatcher_reusable() -> None:
     dp1 = webhook._get_dispatcher()
     dp2 = webhook._get_dispatcher()
     assert dp1 is dp2
+
+
+def test_sqlite_lead_status_and_bot_commands(tmp_path: Path) -> None:
+    store = Storage(str(tmp_path / "crm.db"))
+    lid = store.add_lead(123, "boss", "+79990001122", "ООО Альфа", 300000, "CNY", "osno22", "calc", "test")
+    assert store.get_lead(lid)["status"] == "new"
+    assert store.update_lead_status(lid, "won") is True
+    assert store.get_lead(lid)["status"] == "won"
+
+    from api.set_webhook import BOT_COMMANDS
+
+    cmds = {c["command"] for c in BOT_COMMANDS}
+    assert {"start", "link", "calc", "logistics", "contour", "rates", "help", "cancel"}.issubset(cmds)
+
+
+def test_custom_logistics_parser() -> None:
+    import importlib.util
+
+    if importlib.util.find_spec("aiogram") is None:
+        return
+
+    from handlers.logistics_flow import parse_custom_logistics_text
+
+    p1 = parse_custom_logistics_text("300000 cny, 800 кг, 4 м3, 500 шт, пошлина 5%, электроника")
+    assert p1 is not None
+    assert p1["amount"] == 300000.0 and p1["currency"] == "CNY"
+    assert p1["weight_kg"] == 800.0 and p1["volume_m3"] == 4.0 and p1["units"] == 500
+    assert p1["duty_pct"] == 5.0 and p1["is_radioelectronics"] is True and p1["requires_cz"] is True
+    assert p1["tax_mode"] == "osno22"
+
+    p2 = parse_custom_logistics_text("50k usd, 2.5 т, усн")
+    assert p2 is not None
+    assert p2["amount"] == 50000.0 and p2["currency"] == "USD"
+    assert p2["weight_kg"] == 2500.0 and p2["tax_mode"] == "usn_exempt"
+
+    assert parse_custom_logistics_text("привет без цифр") is None
+
 

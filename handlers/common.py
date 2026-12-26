@@ -8,12 +8,12 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from config import settings
 from core.cbr_rates import fetch_cbr_rates
 from core.storage import Storage
-from keyboards.menus import BTN_LEAD, BTN_RATES, main_menu_kb
+from keyboards.menus import BTN_LEAD, BTN_RATES, cancel_kb, main_menu_kb
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -68,10 +68,20 @@ async def cmd_help(message: Message) -> None:
 
 @router.message(Command("cancel"))
 async def cmd_cancel(message: Message, state: FSMContext) -> None:
-    await state.clear()
+    await state.set_state(None)
     await message.answer(
         "Текущий шаг сброшен. Возврат в главное меню.",
         reply_markup=main_menu_kb(is_admin(message.from_user.id)),
+    )
+
+
+@router.callback_query(F.data == "fsm:cancel")
+async def cb_cancel(cb: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(None)
+    await cb.answer("Отменено")
+    await cb.message.answer(
+        "❌ Текущий шаг отменён. Выберите нужный раздел в главном меню.",
+        reply_markup=main_menu_kb(is_admin(cb.from_user.id)),
     )
 
 
@@ -79,7 +89,10 @@ async def cmd_cancel(message: Message, state: FSMContext) -> None:
 @router.message(F.text == BTN_RATES)
 async def show_rates(message: Message) -> None:
     rates = await fetch_cbr_rates(force=True)
-    src = "онлайн cbr.ru" if rates.source == "cbr_live" else "кэш/база 23.12.2026"
+    src = {
+        "cbr_live": "онлайн cbr.ru",
+        "supabase_cache": "кэш Supabase",
+    }.get(rates.source, "кэш/база 23.12.2026")
     await message.answer(
         f"💱 <b>Официальные курсы ЦБ РФ на {rates.date}</b> ({src}):\n\n"
         f"🇨🇳 1 CNY = <b>{rates.cny:.4f} ₽</b>\n"
@@ -96,7 +109,9 @@ async def start_lead(message: Message, state: FSMContext) -> None:
     await state.set_state(LeadStates.waiting_company)
     await message.answer(
         "📞 <b>Заявка на точный расчёт и фиксацию курса</b>\n\n"
-        "Шаг 1/3: Укажите название вашей компании (ООО / ИП) и ваше имя:"
+        "Шаг 1/3: Укажите название вашей компании (ООО / ИП) и ваше имя:",
+        parse_mode="HTML",
+        reply_markup=cancel_kb(),
     )
 
 
@@ -104,14 +119,20 @@ async def start_lead(message: Message, state: FSMContext) -> None:
 async def lead_company(message: Message, state: FSMContext) -> None:
     await state.update_data(company=(message.text or "").strip())
     await state.set_state(LeadStates.waiting_contact)
-    await message.answer("Шаг 2/3: Оставьте контакт для связи (телефон, Telegram @username или email):")
+    await message.answer(
+        "Шаг 2/3: Оставьте контакт для связи (телефон, Telegram @username или email):",
+        reply_markup=cancel_kb(),
+    )
 
 
 @router.message(LeadStates.waiting_contact)
 async def lead_contact(message: Message, state: FSMContext) -> None:
     await state.update_data(contact=(message.text or "").strip())
     await state.set_state(LeadStates.waiting_comment)
-    await message.answer("Шаг 3/3: Коротко опишите задачу (сумма, валюта, банк КНР или товар — либо «-»):")
+    await message.answer(
+        "Шаг 3/3: Коротко опишите задачу (сумма, валюта, банк КНР или товар — либо «-»):",
+        reply_markup=cancel_kb(),
+    )
 
 
 @router.message(LeadStates.waiting_comment)

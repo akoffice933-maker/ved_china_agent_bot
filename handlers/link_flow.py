@@ -25,7 +25,7 @@ from core.product_parser import (
 )
 from core.storage import Storage
 from core.vision_extractor import extract_product_from_image
-from keyboards.menus import BTN_LINK, link_result_kb
+from keyboards.menus import BTN_LINK, cancel_kb, link_result_kb
 
 logger = logging.getLogger(__name__)
 router = Router()
@@ -178,6 +178,7 @@ async def ask_product_link(message: Message, state: FSMContext) -> None:
         "(Море+ЖД, Прямое ЖД, Авто РФ, Авто ЕАЭС+СПОТ, Авиа), налоги 2026 г. (НДС 22%, ПП № 1638, «Честный ЗНАК» 0,61 ₽) "
         "и даст <b>пошаговую схему действий</b>.",
         parse_mode="HTML",
+        reply_markup=cancel_kb(),
     )
 
 
@@ -292,6 +293,7 @@ async def cb_refine_params(cb: CallbackQuery, state: FSMContext) -> None:
         "• <code>цена 12.5 usd, 200 шт, пошлина 5%, усн</code>\n"
         "• <code>1000 шт, без чз, TWS наушники</code>",
         parse_mode="HTML",
+        reply_markup=cancel_kb(),
     )
 
 
@@ -353,6 +355,7 @@ async def cb_link_lead(cb: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(LinkFSM.waiting_lead_contact)
     await cb.message.answer(
         "📞 Оставьте ваш телефон, Telegram или email — менеджер пересчитает точную ставку перевозчика и проверит код ТН ВЭД по вашей ссылке:",
+        reply_markup=cancel_kb(),
     )
 
 

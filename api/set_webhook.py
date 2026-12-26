@@ -24,6 +24,17 @@ from config import settings  # noqa: E402
 
 _SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
 
+BOT_COMMANDS = [
+    {"command": "start", "description": "Главное меню и курсы ЦБ РФ"},
+    {"command": "link", "description": "Расчёт по ссылке или скриншоту + схема"},
+    {"command": "calc", "description": "Пошаговый расчёт партии и КП (.docx)"},
+    {"command": "logistics", "description": "Доставка и таможня (5 маршрутов 2026)"},
+    {"command": "contour", "description": "Подбор маршрута А / Б / В"},
+    {"command": "rates", "description": "Обновить курсы ЦБ РФ"},
+    {"command": "help", "description": "Справка и примеры запросов"},
+    {"command": "cancel", "description": "Сбросить текущий шаг"},
+]
+
 
 def resolve_webhook_url(request_host: str = "") -> str:
     """Формирует безопасный HTTPS URL вебхука без слепого доверия HTTP-заголовку Host."""
@@ -87,4 +98,16 @@ class handler(BaseHTTPRequestHandler):
             json=payload,
             timeout=15.0,
         )
-        self._reply(r.status_code, {"webhook_url": webhook_url, "telegram_response": r.json()})
+        r_cmd = httpx.post(
+            f"https://api.telegram.org/bot{settings.bot_token}/setMyCommands",
+            json={"commands": BOT_COMMANDS},
+            timeout=15.0,
+        )
+        self._reply(
+            r.status_code,
+            {
+                "webhook_url": webhook_url,
+                "telegram_response": r.json(),
+                "commands_response": r_cmd.json(),
+            },
+        )

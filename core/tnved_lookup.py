@@ -86,11 +86,45 @@ def load_tnved_db(db_path: str | Path) -> list[dict[str, Any]]:
     return entries
 
 
-def lookup_tnved(query: str, db_path: str | Path, *, limit: int = 3) -> list[TnvedHit]:
-    """Токенный поиск 10-значного кода ТН ВЭД ЕАЭС по названию товара (RU/EN)."""
-    entries = load_tnved_db(db_path)
-    if not entries or not query.strip():
+def _lookup_tnved_supabase(query: str, *, limit: int = 3) -> list[TnvedHit]:
+    try:
+        from config import settings
+        if not (settings.supabase_url and settings.supabase_service_role_key):
+            return []
+        from core.supabase_storage import SupabaseStorage
+
+        store = SupabaseStorage(settings.supabase_url, settings.supabase_service_role_key, timeout_sec=3.0)
+        rows = store.search_tnved(query, limit=limit)
+        hits: list[TnvedHit] = []
+        for idx, row in enumerate(rows):
+            code = str(row.get("code") or "").strip()
+            title = str(row.get("title") or "").strip()
+            if not code or not title:
+                continue
+            raw_rate = str(row.get("duty_rate_raw") or "").strip()
+            duty_pct = float(row["duty_pct"]) if row.get("duty_pct") is not None else _parse_duty_pct(raw_rate)
+            hits.append(
+                TnvedHit(
+                    code=code,
+                    title=title[:160],
+                    duty_rate_raw=raw_rate,
+                    duty_pct=duty_pct,
+                    score=100 - idx,
+                    source=str(row.get("source") or "Supabase / ЕТТ ЕАЭС"),
+                )
+            )
+        return hits
+    except Exception:
         return []
+
+
+def lookup_tnved(query: str, db_path: str | Path, *, limit: int = 3) -> list[TnvedHit]:
+    """Поиск 10-значного кода ТН ВЭД ЕАЭС: локальный JSON → fallback на Supabase `tnved_codes`."""
+    if not query or not query.strip():
+        return []
+    entries = load_tnved_db(db_path)
+    if not entries:
+        return _lookup_tnved_supabase(query, limit=limit)
     tokens = [
         tok for tok in re.findall(r"[a-zа-яё0-9]{3,}", query.lower())
         if tok not in ("для", "или", "под", "без", "при", "with", "for", "and", "the", "pcs", "box", "set")

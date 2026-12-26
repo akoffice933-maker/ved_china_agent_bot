@@ -28,6 +28,7 @@ from handlers.common import LeadStates
 from keyboards.menus import (
     BTN_CALC,
     BTN_CONTOUR,
+    cancel_kb,
     china_bank_kb,
     currency_kb,
     duty_presets_kb,
@@ -113,7 +114,11 @@ async def calc_cur(cb: CallbackQuery, state: FSMContext) -> None:
     cur = cb.data.split(":", 1)[1]
     await state.update_data(currency=cur)
     await state.set_state(CalcStates.amount)
-    await cb.message.answer(f"Шаг 2/5: Введите сумму инвойса в <b>{cur}</b> (например, <code>500000</code>):", parse_mode="HTML")
+    await cb.message.answer(
+        f"Шаг 2/5: Введите сумму инвойса в <b>{cur}</b> (например, <code>500000</code>):",
+        parse_mode="HTML",
+        reply_markup=cancel_kb(),
+    )
     await cb.answer()
 
 
@@ -268,7 +273,10 @@ async def send_quote_docx(cb: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(F.data == "lead:from_quote")
 async def lead_from_quote(cb: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(LeadStates.waiting_company)
-    await cb.message.answer("📞 Расчёт прикреплён к заявке!\nШаг 1/3: Укажите компанию (ООО / ИП) и ваше имя:")
+    await cb.message.answer(
+        "📞 Расчёт прикреплён к заявке!\nШаг 1/3: Укажите компанию (ООО / ИП) и ваше имя:",
+        reply_markup=cancel_kb(),
+    )
     await cb.answer()
 
 
@@ -300,7 +308,11 @@ async def cnt_bank(cb: CallbackQuery, state: FSMContext) -> None:
 async def cnt_tax(cb: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(ctax=cb.data.split(":", 1)[1])
     await state.set_state(ContourStates.amount)
-    await cb.message.answer("Шаг 4/4: Ориентировочная сумма контракта/партии в рублях (например, <code>6000000</code>):", parse_mode="HTML")
+    await cb.message.answer(
+        "Шаг 4/4: Ориентировочная сумма контракта/партии в рублях (например, <code>6000000</code>):",
+        parse_mode="HTML",
+        reply_markup=cancel_kb(),
+    )
     await cb.answer()
 
 
