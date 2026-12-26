@@ -18,7 +18,7 @@ import { Header } from './components/Header'
 import { LeadModal } from './components/LeadModal'
 import { LogisticsCalculator } from './components/LogisticsCalculator'
 import { PaymentCalculator } from './components/PaymentCalculator'
-import { FALLBACK_BOOTSTRAP, fetchBootstrap } from './lib/api'
+import { FALLBACK_BOOTSTRAP, fetchBootstrap, getUtmParams } from './lib/api'
 import { hapticTap, initTelegramMiniApp, syncTelegramHeaderColor } from './lib/telegram'
 import type { TelegramEnv } from './lib/telegram'
 import type { BootstrapResponse, LeadContext } from './types'
@@ -53,6 +53,7 @@ export default function App() {
   const [leadContext, setLeadContext] = useState<LeadContext | null>(null)
 
   useEffect(() => {
+    getUtmParams()
     const env = initTelegramMiniApp()
     setTgEnv(env)
     if (env.isMiniApp && env.colorScheme) {

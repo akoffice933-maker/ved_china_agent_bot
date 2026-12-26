@@ -18,6 +18,7 @@ export function LeadModal({ open, onClose, context, tgEnv, contactHandle }: Lead
   const defaultName = [tgEnv.user?.firstName, tgEnv.user?.lastName].filter(Boolean).join(' ')
 
   const [companyName, setCompanyName] = useState(defaultName)
+  const [clientInn, setClientInn] = useState('')
   const [contact, setContact] = useState(defaultContact)
   const [comment, setComment] = useState(context?.summary || '')
   const [submitting, setSubmitting] = useState(false)
@@ -37,6 +38,7 @@ export function LeadModal({ open, onClose, context, tgEnv, contactHandle }: Lead
     try {
       const res = await submitLead({
         company_name: companyName.trim(),
+        client_inn: clientInn.replace(/\D/g, '').slice(0, 12),
         contact: contact.trim(),
         comment: comment.trim() || context?.summary || '',
         amount: context?.amount,
@@ -102,17 +104,33 @@ export function LeadModal({ open, onClose, context, tgEnv, contactHandle }: Lead
               </div>
             )}
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                Компания (ООО / ИП) и имя
-              </label>
-              <input
-                type="text"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="ООО «Импорт-Трейд», Алексей"
-                className="input-field text-sm"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Компания (ООО / ИП) и имя
+                </label>
+                <input
+                  type="text"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  placeholder="ООО «Импорт-Трейд», Алексей"
+                  className="input-field text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  ИНН (опц., для фиксации условий)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={clientInn}
+                  onChange={(e) => setClientInn(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                  placeholder="7701234567"
+                  className="input-field text-sm tabular-nums"
+                />
+              </div>
             </div>
 
             <div>

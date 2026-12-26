@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 
-VALID_LEAD_STATUSES: tuple[str, ...] = ("new", "in_progress", "won", "lost")
+VALID_LEAD_STATUSES: tuple[str, ...] = ("new", "in_progress", "won", "paid", "lost")
 
 
 def csv_safe_cell(val: Any) -> Any:
@@ -52,7 +52,13 @@ class Storage:
                     tax_mode TEXT,
                     channel TEXT,
                     comment TEXT,
-                    status TEXT NOT NULL DEFAULT 'new'
+                    status TEXT NOT NULL DEFAULT 'new',
+                    utm_source TEXT DEFAULT '',
+                    utm_campaign TEXT DEFAULT '',
+                    client_inn TEXT DEFAULT '',
+                    partner_name TEXT DEFAULT '',
+                    deal_amount_rub REAL DEFAULT 0,
+                    commission_rub REAL DEFAULT 0
                 );
                 CREATE TABLE IF NOT EXISTS calc_logs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -63,6 +69,18 @@ class Storage:
                 );
                 """
             )
+            # Мягкая миграция существующих локальных SQLite БД
+            existing_cols = {row[1] for row in conn.execute("PRAGMA table_info(leads)").fetchall()}
+            for col_name, col_def in (
+                ("utm_source", "TEXT DEFAULT ''"),
+                ("utm_campaign", "TEXT DEFAULT ''"),
+                ("client_inn", "TEXT DEFAULT ''"),
+                ("partner_name", "TEXT DEFAULT ''"),
+                ("deal_amount_rub", "REAL DEFAULT 0"),
+                ("commission_rub", "REAL DEFAULT 0"),
+            ):
+                if col_name not in existing_cols:
+                    conn.execute(f"ALTER TABLE leads ADD COLUMN {col_name} {col_def}")
 
     def add_lead(
         self,
@@ -75,6 +93,12 @@ class Storage:
         tax_mode: str = "",
         channel: str = "",
         comment: str = "",
+        utm_source: str = "",
+        utm_campaign: str = "",
+        client_inn: str = "",
+        partner_name: str = "",
+        deal_amount_rub: float = 0.0,
+        commission_rub: float = 0.0,
     ) -> int:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         with self._connect() as conn:
@@ -82,11 +106,17 @@ class Storage:
                 """
                 INSERT INTO leads (
                     created_at, tg_user_id, tg_username, company_name,
-                    contact, amount, currency, tax_mode, channel, comment
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    contact, amount, currency, tax_mode, channel, comment,
+                    utm_source, utm_campaign, client_inn, partner_name,
+                    deal_amount_rub, commission_rub
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (now, tg_user_id, tg_username or "", company_name, contact,
-                 amount, currency, tax_mode, channel, comment),
+                (
+                    now, tg_user_id, tg_username or "", company_name, contact,
+                    amount, currency, tax_mode, channel, comment,
+                    utm_source or "", utm_campaign or "", client_inn or "",
+                    partner_name or "", float(deal_amount_rub or 0.0), float(commission_rub or 0.0),
+                ),
             )
             return int(cur.lastrowid or 0)
 
@@ -117,6 +147,46 @@ class Storage:
             cur = conn.execute("UPDATE leads SET status = ? WHERE id = ?", (status, int(lead_id)))
             return cur.rowcount > 0
 
+    def update_lead_partner(
+        self,
+        lead_id: int,
+        partner_name: str,
+        commission_rub: float = 0.0,
+        deal_amount_rub: float = 0.0,
+        status: str | None = None,
+    ) -> bool:
+        if status is not None and status not in VALID_LEAD_STATUSES:
+            raise ValueError(f"Недопустимый статус заявки: {status}")
+        with self._connect() as conn:
+            if status:
+                cur = conn.execute(
+                    "UPDATE leads SET partner_name = ?, commission_rub = ?, deal_amount_rub = ?, status = ? WHERE id = ?",
+                    (partner_name, float(commission_rub), float(deal_amount_rub), status, int(lead_id)),
+                )
+            else:
+                cur = conn.execute(
+                    "UPDATE leads SET partner_name = ?, commission_rub = ?, deal_amount_rub = ? WHERE id = ?",
+                    (partner_name, float(commission_rub), float(deal_amount_rub), int(lead_id)),
+                )
+            return cur.rowcount > 0
+
+    def get_partner_summary(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    COALESCE(NULLIF(utm_source, ''), 'direct') AS utm_source,
+                    COUNT(*) AS total_leads,
+                    SUM(CASE WHEN status IN ('won', 'paid') THEN 1 ELSE 0 END) AS closed_deals,
+                    COALESCE(SUM(deal_amount_rub), 0) AS total_deal_volume_rub,
+                    COALESCE(SUM(commission_rub), 0) AS total_commission_rub
+                FROM leads
+                GROUP BY COALESCE(NULLIF(utm_source, ''), 'direct')
+                ORDER BY total_commission_rub DESC, total_leads DESC
+                """
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def stats(self) -> dict[str, int]:
         with self._connect() as conn:
             leads_cnt = conn.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
@@ -129,15 +199,19 @@ class Storage:
         buf = io.StringIO()
         writer = csv.writer(buf, delimiter=";")
         writer.writerow([
-            "ID", "Дата", "TG_ID", "Username", "Компания", "Контакт",
-            "Сумма", "Валюта", "Режим НДС", "Контур", "Комментарий", "Статус"
+            "ID", "Дата", "TG_ID", "Username", "Компания", "ИНН", "Контакт",
+            "Сумма", "Валюта", "Режим НДС", "Контур", "UTM_Source", "UTM_Campaign",
+            "Партнёр", "Сумма сделки ₽", "Комиссия ₽", "Комментарий", "Статус"
         ])
         for r in rows:
             writer.writerow([
-                csv_safe_cell(r["id"]), csv_safe_cell(r["created_at"]), csv_safe_cell(r["tg_user_id"]),
-                csv_safe_cell(r["tg_username"]), csv_safe_cell(r["company_name"]), csv_safe_cell(r["contact"]),
-                csv_safe_cell(r["amount"]), csv_safe_cell(r["currency"]), csv_safe_cell(r["tax_mode"]),
-                csv_safe_cell(r["channel"]), csv_safe_cell(r["comment"]), csv_safe_cell(r["status"]),
+                csv_safe_cell(r.get("id")), csv_safe_cell(r.get("created_at")), csv_safe_cell(r.get("tg_user_id")),
+                csv_safe_cell(r.get("tg_username")), csv_safe_cell(r.get("company_name")), csv_safe_cell(r.get("client_inn")),
+                csv_safe_cell(r.get("contact")), csv_safe_cell(r.get("amount")), csv_safe_cell(r.get("currency")),
+                csv_safe_cell(r.get("tax_mode")), csv_safe_cell(r.get("channel")),
+                csv_safe_cell(r.get("utm_source")), csv_safe_cell(r.get("utm_campaign")),
+                csv_safe_cell(r.get("partner_name")), csv_safe_cell(r.get("deal_amount_rub")),
+                csv_safe_cell(r.get("commission_rub")), csv_safe_cell(r.get("comment")), csv_safe_cell(r.get("status")),
             ])
         # UTF-8 BOM для корректного открытия в Microsoft Excel
         return buf.getvalue().encode("utf-8-sig")

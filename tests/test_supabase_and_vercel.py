@@ -192,4 +192,40 @@ def test_web_api_handlers_and_telegram_init_data_hmac() -> None:
     assert cnt["ok"] is True and cnt["recommendation"]["contour_code"] == "agent_osno"
 
 
+def test_partner_crm_utm_inn_and_commissions(tmp_path) -> None:
+    from core.storage import Storage
+
+    st = Storage(str(tmp_path / "partner_test.db"))
+    lid = st.add_lead(
+        tg_user_id=1001,
+        tg_username="importer",
+        contact="+79990001122",
+        company_name="ООО ТестИмпорт",
+        amount=500000,
+        currency="CNY",
+        tax_mode="osno22",
+        channel="web_site",
+        utm_source="tg_sellers",
+        utm_campaign="dec2026",
+        client_inn="7701234567",
+    )
+    assert lid > 0
+    assert st.update_lead_partner(lid, "PartnerPay1", 24600.0, 6150000.0, status="paid") is True
+    lead = st.get_lead(lid)
+    assert lead is not None
+    assert lead["utm_source"] == "tg_sellers"
+    assert lead["client_inn"] == "7701234567"
+    assert lead["partner_name"] == "PartnerPay1"
+    assert lead["commission_rub"] == 24600.0
+    assert lead["status"] == "paid"
+
+    summary = st.get_partner_summary()
+    assert len(summary) == 1 and summary[0]["utm_source"] == "tg_sellers"
+    assert summary[0]["closed_deals"] == 1 and summary[0]["total_commission_rub"] == 24600.0
+
+    csv_text = st.export_leads_csv().decode("utf-8-sig")
+    assert "UTM_Source" in csv_text and "7701234567" in csv_text and "PartnerPay1" in csv_text
+
+
+
 

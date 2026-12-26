@@ -21,6 +21,7 @@ import html as html_lib
 import json
 import logging
 import os
+import re
 import sys
 import time
 from http.server import BaseHTTPRequestHandler
@@ -448,6 +449,9 @@ def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": "Укажите корректный контакт (телефон, Telegram или email)."}
 
     company_name = str(body.get("company_name") or "").strip()[:160]
+    client_inn = re.sub(r"\D+", "", str(body.get("client_inn") or ""))[:12]
+    utm_source = re.sub(r"[^a-zA-Z0-9_.\-]", "", str(body.get("utm_source") or ""))[:64]
+    utm_campaign = re.sub(r"[^a-zA-Z0-9_.\-]", "", str(body.get("utm_campaign") or ""))[:64]
     comment = str(body.get("comment") or "").strip()[:800]
     currency = str(body.get("currency") or "CNY").upper()[:8]
     tax_mode = str(body.get("tax_mode") or "osno22")[:24]
@@ -481,14 +485,21 @@ def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
         tax_mode=tax_mode,
         channel=source_channel,
         comment=comment,
+        utm_source=utm_source,
+        utm_campaign=utm_campaign,
+        client_inn=client_inn,
     )
 
     # Уведомление админу в Telegram (best-effort, строго с HTML-экранированием)
     if settings.bot_token:
         badge = "Telegram Mini App" if source_channel == "telegram_mini_app" else "Сайт VedBoten"
+        utm_line = f"UTM: <code>{html_lib.escape(utm_source or 'direct')}" + (
+            f" / {html_lib.escape(utm_campaign)}" if utm_campaign else ""
+        ) + "</code>\n"
         admin_msg = (
             f"🌐 <b>Новая заявка #{lead_id} ({badge})</b>\n"
-            f"Компания: {html_lib.escape(company_name or '—')}\n"
+            + utm_line
+            + f"Компания: {html_lib.escape(company_name or '—')} | ИНН: <code>{html_lib.escape(client_inn or '—')}</code>\n"
             f"Контакт: {html_lib.escape(contact)}"
             + (f" (@{html_lib.escape(tg_username)})" if tg_username else "")
             + "\n"

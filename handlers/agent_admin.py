@@ -48,15 +48,23 @@ def _format_lead_card(lead: dict[str, Any]) -> str:
     tax = html_lib.escape(str(lead.get("tax_mode") or "—"))
     ch = html_lib.escape(str(lead.get("channel") or "—"))
     comment = html_lib.escape(str(lead.get("comment") or "—"))
+    inn = html_lib.escape(str(lead.get("client_inn") or "—"))
+    utm_src = html_lib.escape(str(lead.get("utm_source") or "direct"))
+    utm_cmp = html_lib.escape(str(lead.get("utm_campaign") or ""))
+    utm_str = f"{utm_src}" + (f" / {utm_cmp}" if utm_cmp else "")
+    partner = html_lib.escape(str(lead.get("partner_name") or "—"))
+    comm_val = float(lead.get("commission_rub") or 0)
+    deal_val = float(lead.get("deal_amount_rub") or 0)
 
     return (
         f"📋 <b>Заявка #{lid}</b> · {st_label}\n"
-        f"Дата: <code>{created}</code>\n"
-        f"Компания: <b>{company}</b>\n"
+        f"Дата: <code>{created}</code> | UTM: <code>{utm_str}</code>\n"
+        f"Компания: <b>{company}</b> | ИНН: <code>{inn}</code>\n"
         f"Контакт: <code>{contact}</code> (@{uname})\n"
-        f"Сумма: <b>{deal_str}</b> | Режим: {tax} | Канал: {ch}\n"
+        f"Запрос: <b>{deal_str}</b> | Режим: {tax} | Канал: {ch}\n"
+        f"Партнёр: <b>{partner}</b> | Сделка: <code>{fmt_rub(deal_val)}</code> | RevShare: <b>{fmt_rub(comm_val)}</b>\n"
         f"Комментарий: {comment}\n\n"
-        "<i>Нажмите статус ниже, чтобы обновить карточку:</i>"
+        f"<i>Закрепить партнёра и комиссию:</i> <code>/partner {lid} ИмяПартнёра 25000 6000000</code>"
     )
 
 
@@ -211,6 +219,75 @@ async def adm_lead_set_status(cb: CallbackQuery, storage: Storage) -> None:
                 parse_mode="HTML",
                 reply_markup=admin_lead_detail_kb(lead_id, new_status),
             )
+
+
+@router.callback_query(F.data == "adm:partners")
+async def adm_partners(cb: CallbackQuery, storage: Storage) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Нет доступа", show_alert=True)
+        return
+    await cb.answer()
+    rows = storage.get_partner_summary()
+    if not rows:
+        await cb.message.answer(
+            "🤝 <b>Партнёрская сводка (UTM / RevShare)</b>\n\n"
+            "Заявок пока нет. Используйте ссылки вида:\n"
+            "<code>https://ved-china-agent-bot.vercel.app/?utm_source=tg_sellers&amp;utm_campaign=dec2026</code>\n\n"
+            "Для фиксации партнёра и комиссии по заявке используйте команду:\n"
+            "<code>/partner ID Партнёр Комиссия₽ [СуммаСделки₽]</code>",
+            parse_mode="HTML",
+        )
+        return
+    lines = ["🤝 <b>Партнёрская сводка по UTM-источникам (RevShare)</b>\n"]
+    tot_leads = 0
+    tot_deals = 0
+    tot_comm = 0.0
+    for r in rows[:15]:
+        src = html_lib.escape(str(r.get("utm_source") or "direct"))
+        cnt = int(r.get("total_leads") or 0)
+        deals = int(r.get("closed_deals") or 0)
+        comm = float(r.get("total_commission_rub") or 0)
+        tot_leads += cnt
+        tot_deals += deals
+        tot_comm += comm
+        lines.append(f"• <code>{src}</code>: лидов <b>{cnt}</b>, сделок <b>{deals}</b>, RevShare <b>{fmt_rub(comm)}</b>")
+    lines.append(f"\n<b>ИТОГО:</b> лидов {tot_leads} · сделок {tot_deals} · комиссий <b>{fmt_rub(tot_comm)}</b>")
+    lines.append("\n<i>Назначить партнёра:</i> <code>/partner 12 АгентКНР 25000 6000000</code>")
+    await cb.message.answer("\n".join(lines), parse_mode="HTML")
+
+
+@router.message(F.text.startswith("/partner"))
+async def cmd_partner_assign(message: Message, storage: Storage) -> None:
+    if not _is_admin(message.from_user.id):
+        await message.answer("⛔ Команда доступна только администраторам.")
+        return
+    parts = (message.text or "").strip().split()
+    if len(parts) < 4 or not parts[1].isdigit():
+        await message.answer(
+            "Использование:\n<code>/partner &lt;ID_заявки&gt; &lt;Партнёр&gt; &lt;Комиссия_₽&gt; [Сумма_сделки_₽]</code>\n"
+            "Пример: <code>/partner 12 VED_Pay 24600 6150000</code>",
+            parse_mode="HTML",
+        )
+        return
+    lead_id = int(parts[1])
+    partner_name = parts[2][:80]
+    try:
+        comm = float(parts[3].replace(",", "."))
+        deal_amt = float(parts[4].replace(",", ".")) if len(parts) >= 5 else 0.0
+    except ValueError:
+        await message.answer("Комиссия и сумма сделки должны быть числами.")
+        return
+    ok = storage.update_lead_partner(lead_id, partner_name, comm, deal_amt, status="won")
+    if not ok:
+        await message.answer(f"Заявка #{lead_id} не найдена.")
+        return
+    await message.answer(
+        f"✅ Заявка <b>#{lead_id}</b> закреплена за партнёром <b>{html_lib.escape(partner_name)}</b>\n"
+        f"• Сумма сделки: <code>{fmt_rub(deal_amt)}</code>\n"
+        f"• Начислено RevShare: <b>{fmt_rub(comm)}</b> (статус → ✅ Сделка)\n"
+        f"Когда партнёр перечислит деньги, отметьте «💰 Оплачено» в карточке заявки.",
+        parse_mode="HTML",
+    )
 
 
 @router.callback_query(F.data == "adm:stats")

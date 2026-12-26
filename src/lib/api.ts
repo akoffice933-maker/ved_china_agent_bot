@@ -48,8 +48,31 @@ export function fetchTnved(query: string, limit = 6): Promise<TnvedResponse> {
   return postAction<TnvedResponse>({ action: 'tnved', query, limit })
 }
 
+export function getUtmParams(): { utm_source: string; utm_campaign: string } {
+  if (typeof window === 'undefined') return { utm_source: '', utm_campaign: '' }
+  try {
+    const sp = new URLSearchParams(window.location.search)
+    const src = (sp.get('utm_source') || '').trim().slice(0, 64)
+    const cmp = (sp.get('utm_campaign') || '').trim().slice(0, 64)
+    if (src) window.sessionStorage.setItem('vedboten_utm_source', src)
+    if (cmp) window.sessionStorage.setItem('vedboten_utm_campaign', cmp)
+    return {
+      utm_source: src || window.sessionStorage.getItem('vedboten_utm_source') || '',
+      utm_campaign: cmp || window.sessionStorage.getItem('vedboten_utm_campaign') || '',
+    }
+  } catch {
+    return { utm_source: '', utm_campaign: '' }
+  }
+}
+
 export function submitLead(params: Record<string, unknown>): Promise<{ ok: boolean; lead_id: number; source: string }> {
-  return postAction<{ ok: boolean; lead_id: number; source: string }>({ action: 'lead', ...params })
+  const utm = getUtmParams()
+  return postAction<{ ok: boolean; lead_id: number; source: string }>({
+    action: 'lead',
+    utm_source: utm.utm_source,
+    utm_campaign: utm.utm_campaign,
+    ...params,
+  })
 }
 
 export const FALLBACK_BOOTSTRAP: BootstrapResponse = {

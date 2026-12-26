@@ -189,6 +189,7 @@ LEAD_STATUS_LABELS: dict[str, str] = {
     "new": "🆕 Новая",
     "in_progress": "⏳ В работе",
     "won": "✅ Сделка",
+    "paid": "💰 Комиссия оплачена",
     "lost": "❌ Отказ",
 }
 
@@ -196,6 +197,7 @@ LEAD_STATUS_LABELS: dict[str, str] = {
 def admin_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📋 Последние заявки (CRM)", callback_data="adm:leads")],
+        [InlineKeyboardButton(text="🤝 Партнёрская сводка (UTM / RevShare)", callback_data="adm:partners")],
         [InlineKeyboardButton(text="🧮 Калькулятор маржи агента", callback_data="adm:margin")],
         [InlineKeyboardButton(text="📊 Статистика заявок и расчётов", callback_data="adm:stats")],
         [InlineKeyboardButton(text="📥 Выгрузить заявки (CSV)", callback_data="adm:csv")],
@@ -207,7 +209,7 @@ def admin_leads_list_kb(leads: list[dict]) -> InlineKeyboardMarkup:
     for lead in leads[:10]:
         lid = lead.get("id")
         st = str(lead.get("status") or "new")
-        icon = {"new": "🆕", "in_progress": "⏳", "won": "✅", "lost": "❌"}.get(st, "•")
+        icon = {"new": "🆕", "in_progress": "⏳", "won": "✅", "paid": "💰", "lost": "❌"}.get(st, "•")
         label_name = str(lead.get("company_name") or lead.get("contact") or "Без имени")[:26]
         rows.append([
             InlineKeyboardButton(text=f"{icon} #{lid} · {label_name}", callback_data=f"adm:lead:{lid}")
@@ -221,16 +223,24 @@ def admin_lead_detail_kb(lead_id: int, current_status: str) -> InlineKeyboardMar
         ("new", "🆕 Новая"),
         ("in_progress", "⏳ В работе"),
         ("won", "✅ Сделка"),
+        ("paid", "💰 Оплачено"),
         ("lost", "❌ Отказ"),
     ]
     btn_row1 = []
     btn_row2 = []
+    btn_row3 = []
     for idx, (code, label) in enumerate(statuses):
         txt = f"[{label}]" if code == current_status else label
         btn = InlineKeyboardButton(text=txt, callback_data=f"adm:st:{lead_id}:{code}")
-        (btn_row1 if idx < 2 else btn_row2).append(btn)
+        if idx < 2:
+            btn_row1.append(btn)
+        elif idx < 4:
+            btn_row2.append(btn)
+        else:
+            btn_row3.append(btn)
     return InlineKeyboardMarkup(inline_keyboard=[
         btn_row1,
         btn_row2,
+        btn_row3,
         [InlineKeyboardButton(text="⬅️ К списку заявок", callback_data="adm:leads")],
     ])

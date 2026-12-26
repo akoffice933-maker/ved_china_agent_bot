@@ -71,6 +71,12 @@ class SupabaseStorage:
         tax_mode: str = "",
         channel: str = "",
         comment: str = "",
+        utm_source: str = "",
+        utm_campaign: str = "",
+        client_inn: str = "",
+        partner_name: str = "",
+        deal_amount_rub: float = 0.0,
+        commission_rub: float = 0.0,
     ) -> int:
         payload: dict[str, Any] = {
             "tg_user_id": tg_user_id,
@@ -83,6 +89,12 @@ class SupabaseStorage:
             "channel": channel,
             "comment": comment,
             "status": "new",
+            "utm_source": utm_source or "",
+            "utm_campaign": utm_campaign or "",
+            "client_inn": client_inn or "",
+            "partner_name": partner_name or "",
+            "deal_amount_rub": float(deal_amount_rub or 0.0),
+            "commission_rub": float(commission_rub or 0.0),
         }
         with self._client() as cli:
             r = cli.post(
@@ -141,6 +153,46 @@ class SupabaseStorage:
             r.raise_for_status()
             rows = r.json()
             return bool(isinstance(rows, list) and rows)
+
+    def update_lead_partner(
+        self,
+        lead_id: int,
+        partner_name: str,
+        commission_rub: float = 0.0,
+        deal_amount_rub: float = 0.0,
+        status: str | None = None,
+    ) -> bool:
+        if status is not None and status not in VALID_LEAD_STATUSES:
+            raise ValueError(f"Недопустимый статус заявки: {status}")
+        body: dict[str, Any] = {
+            "partner_name": partner_name,
+            "commission_rub": round(float(commission_rub), 2),
+            "deal_amount_rub": round(float(deal_amount_rub), 2),
+        }
+        if status:
+            body["status"] = status
+        with self._client() as cli:
+            r = cli.patch(
+                f"{self.rest_url}/leads",
+                headers=self._headers(prefer="return=representation"),
+                params={"id": f"eq.{int(lead_id)}"},
+                json=body,
+            )
+            r.raise_for_status()
+            rows = r.json()
+            return bool(isinstance(rows, list) and rows)
+
+    def get_partner_summary(self) -> list[dict[str, Any]]:
+        with self._client() as cli:
+            r = cli.get(
+                f"{self.rest_url}/v_partner_summary",
+                headers=self._headers(),
+                params={"select": "*", "limit": "50"},
+            )
+            if r.status_code == 200:
+                rows = r.json()
+                return rows if isinstance(rows, list) else []
+            return []
 
     def get_cached_cbr_rates(self, max_age_sec: int = 14400) -> dict[str, Any] | None:
         with self._client() as cli:
@@ -280,15 +332,19 @@ class SupabaseStorage:
         buf = io.StringIO()
         writer = csv.writer(buf, delimiter=";")
         writer.writerow([
-            "ID", "Дата", "TG_ID", "Username", "Компания", "Контакт",
-            "Сумма", "Валюта", "Режим НДС", "Контур", "Комментарий", "Статус"
+            "ID", "Дата", "TG_ID", "Username", "Компания", "ИНН", "Контакт",
+            "Сумма", "Валюта", "Режим НДС", "Контур", "UTM_Source", "UTM_Campaign",
+            "Партнёр", "Сумма сделки ₽", "Комиссия ₽", "Комментарий", "Статус"
         ])
         for r in rows:
             writer.writerow([
                 csv_safe_cell(r.get("id")), csv_safe_cell(r.get("created_at")), csv_safe_cell(r.get("tg_user_id")),
-                csv_safe_cell(r.get("tg_username")), csv_safe_cell(r.get("company_name")), csv_safe_cell(r.get("contact")),
-                csv_safe_cell(r.get("amount")), csv_safe_cell(r.get("currency")), csv_safe_cell(r.get("tax_mode")),
-                csv_safe_cell(r.get("channel")), csv_safe_cell(r.get("comment")), csv_safe_cell(r.get("status")),
+                csv_safe_cell(r.get("tg_username")), csv_safe_cell(r.get("company_name")), csv_safe_cell(r.get("client_inn")),
+                csv_safe_cell(r.get("contact")), csv_safe_cell(r.get("amount")), csv_safe_cell(r.get("currency")),
+                csv_safe_cell(r.get("tax_mode")), csv_safe_cell(r.get("channel")),
+                csv_safe_cell(r.get("utm_source")), csv_safe_cell(r.get("utm_campaign")),
+                csv_safe_cell(r.get("partner_name")), csv_safe_cell(r.get("deal_amount_rub")),
+                csv_safe_cell(r.get("commission_rub")), csv_safe_cell(r.get("comment")), csv_safe_cell(r.get("status")),
             ])
         return buf.getvalue().encode("utf-8-sig")
 
