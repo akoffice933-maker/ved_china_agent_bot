@@ -162,8 +162,10 @@ def quote_actions_kb() -> InlineKeyboardMarkup:
     ])
 
 
-def docs_menu_kb() -> InlineKeyboardMarkup:
+def docs_menu_kb(webapp_url: str = "https://ved-china-agent-bot.vercel.app") -> InlineKeyboardMarkup:
+    esign_url = webapp_url.rstrip("/") + "/?tab=esign"
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✍️ Подписание ЭЦП (3 стороны + наш договор)", web_app=WebAppInfo(url=esign_url))],
         [InlineKeyboardButton(text="📄 01. Договор платёжного агента (.docx)", callback_data="ctr:payment_agent")],
         [InlineKeyboardButton(text="🚢 02. Договор белой логистики ДТЭ (.docx)", callback_data="ctr:logistics_dte")],
         [InlineKeyboardButton(text="🛃 03. Договор таможенного брокера (.docx)", callback_data="ctr:customs_broker")],

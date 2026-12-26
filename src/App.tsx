@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calculator,
   Compass,
+  FileSignature,
   FileText,
   Github,
   Scale,
@@ -15,6 +16,7 @@ import {
 import { BreakevenCalculator } from './components/BreakevenCalculator'
 import { ContourAndTnved } from './components/ContourAndTnved'
 import { ContractGenerator } from './components/ContractGenerator'
+import { DigitalSignRoom } from './components/DigitalSignRoom'
 import { FaqSection } from './components/FaqSection'
 import { Header } from './components/Header'
 import { LeadModal } from './components/LeadModal'
@@ -23,9 +25,9 @@ import { PaymentCalculator } from './components/PaymentCalculator'
 import { FALLBACK_BOOTSTRAP, fetchBootstrap, getUtmParams } from './lib/api'
 import { hapticTap, initTelegramMiniApp, syncTelegramHeaderColor } from './lib/telegram'
 import type { TelegramEnv } from './lib/telegram'
-import type { BootstrapResponse, LeadContext } from './types'
+import type { BootstrapResponse, LeadContext, SignRole } from './types'
 
-type TabId = 'payment' | 'logistics' | 'breakeven' | 'contour' | 'contracts' | 'faq'
+type TabId = 'payment' | 'logistics' | 'breakeven' | 'contour' | 'contracts' | 'esign' | 'faq'
 
 const TABS: Array<{ id: TabId; label: string; short: string; icon: typeof Calculator }> = [
   { id: 'payment', label: 'Расчёт платежа (КП)', short: 'Платёж', icon: Calculator },
@@ -33,6 +35,7 @@ const TABS: Array<{ id: TabId; label: string; short: string; icon: typeof Calcul
   { id: 'breakeven', label: 'УСН 5%/7% vs 22%', short: 'УСН vs 22%', icon: Scale },
   { id: 'contour', label: 'Маршрут и ТН ВЭД', short: 'ТН ВЭД', icon: Compass },
   { id: 'contracts', label: 'Договоры 2026 (.docx)', short: 'Договоры', icon: FileText },
+  { id: 'esign', label: 'Подписание ЭЦП (3 стороны)', short: 'ЭЦП 3-ст.', icon: FileSignature },
   { id: 'faq', label: 'База знаний 2026', short: 'FAQ', icon: BookOpen },
 ]
 
@@ -51,7 +54,20 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
   })
   const [bootstrap, setBootstrap] = useState<BootstrapResponse>(FALLBACK_BOOTSTRAP)
-  const [activeTab, setActiveTab] = useState<TabId>('payment')
+  const [urlParams] = useState(() => {
+    if (typeof window === 'undefined') return { tab: '', envelope: '', role: '' }
+    const sp = new URLSearchParams(window.location.search)
+    return {
+      tab: sp.get('tab') || '',
+      envelope: sp.get('envelope') || '',
+      role: sp.get('role') || '',
+    }
+  })
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    if (urlParams.tab === 'esign' || urlParams.envelope) return 'esign'
+    if (urlParams.tab === 'contracts') return 'contracts'
+    return 'payment'
+  })
   const [leadOpen, setLeadOpen] = useState<boolean>(false)
   const [leadContext, setLeadContext] = useState<LeadContext | null>(null)
 

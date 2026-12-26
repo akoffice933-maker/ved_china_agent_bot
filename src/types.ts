@@ -58,6 +58,59 @@ export interface ContractGenerateResponse {
   docx_base64: string
 }
 
+export interface AgentProfile {
+  agent_name: string
+  agent_inn: string
+  agent_director: string
+}
+
+export type SignRole = 'payer' | 'agent' | 'partner'
+
+export interface SignParty {
+  name: string
+  inn: string
+  director: string
+}
+
+export interface SignRecord {
+  role: SignRole
+  method: 'cades_kep' | 'pep_63fz'
+  signer_name: string
+  signer_inn: string
+  cert_subject: string
+  thumbprint: string
+  cert_valid_to: string
+  signed_at: string
+  sig_sha256: string
+  has_cades_sig: boolean
+}
+
+export interface SignEnvelope {
+  id: string
+  status: 'pending' | 'partially_signed' | 'completed'
+  client_contract_id: string
+  payer: SignParty
+  agent: SignParty
+  partner: SignParty
+  amount: number
+  currency: Currency
+  tax_mode: TaxMode
+  agent_fee_pct: number
+  revshare_pct: number
+  documents: {
+    agency: { title: string; filename: string; sha256: string }
+    client: { title: string; filename: string; sha256: string }
+  }
+  signatures: Partial<Record<SignRole, SignRecord>>
+  signed_count: number
+  audit_seal_sha256: string
+  signing_links: Record<SignRole, string>
+  pep_codes?: Record<SignRole, string>
+  role_pep_code?: string
+  created_at: string
+  updated_at: string
+}
+
 export interface BootstrapResponse {
   ok: boolean
   knowledge_date: string
@@ -79,6 +132,7 @@ export interface BootstrapResponse {
   }
   cargo_profiles: Record<string, CargoProfile>
   contracts?: ContractMeta[]
+  agent_profile?: AgentProfile
   faq: FaqItem[]
 }
 

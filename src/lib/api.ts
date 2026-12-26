@@ -5,6 +5,7 @@ import type {
   ContractGenerateResponse,
   LogisticsResponse,
   QuoteResponse,
+  SignEnvelope,
   TnvedResponse,
 } from '../types'
 
@@ -51,6 +52,39 @@ export function fetchTnved(query: string, limit = 6): Promise<TnvedResponse> {
 
 export function generateContract(params: Record<string, unknown>): Promise<ContractGenerateResponse> {
   return postAction<ContractGenerateResponse>({ action: 'contract', ...params })
+}
+
+export function createSignEnvelope(params: Record<string, unknown>): Promise<{ ok: boolean; envelope: SignEnvelope }> {
+  return postAction<{ ok: boolean; envelope: SignEnvelope }>({ action: 'sign_create', ...params })
+}
+
+export function getSignEnvelope(envelopeId: string, role?: string): Promise<{ ok: boolean; envelope: SignEnvelope }> {
+  return postAction<{ ok: boolean; envelope: SignEnvelope }>({
+    action: 'sign_get',
+    envelope_id: envelopeId,
+    role: role || '',
+  })
+}
+
+export function listSignEnvelopes(limit = 10): Promise<{ ok: boolean; envelopes: SignEnvelope[] }> {
+  return postAction<{ ok: boolean; envelopes: SignEnvelope[] }>({ action: 'sign_list', limit })
+}
+
+export function executeSignEnvelope(params: Record<string, unknown>): Promise<{ ok: boolean; envelope: SignEnvelope }> {
+  return postAction<{ ok: boolean; envelope: SignEnvelope }>({ action: 'sign_execute', ...params })
+}
+
+export function downloadSignArtifact(
+  envelopeId: string,
+  artifact: 'agency_docx' | 'client_docx' | 'audit_docx' | 'cades_sig',
+  role?: string,
+): Promise<{ ok: boolean; filename: string; mime: string; sha256: string; content_base64: string }> {
+  return postAction({
+    action: 'sign_download',
+    envelope_id: envelopeId,
+    artifact,
+    role: role || '',
+  })
 }
 
 export function getUtmParams(): { utm_source: string; utm_campaign: string } {

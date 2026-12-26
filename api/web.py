@@ -48,6 +48,15 @@ from core.calculator import (  # noqa: E402
 )
 from core.cbr_rates import fetch_cbr_rates  # noqa: E402
 from core.contract_builder import CONTRACT_CATALOG, render_contract_docx  # noqa: E402
+from core.esign import (  # noqa: E402
+    DEFAULT_AGENT_PROFILE,
+    ESignStore,
+    _format_public_envelope,
+    create_deal_envelope,
+    download_envelope_artifact,
+    generate_pep_code,
+    sign_envelope_role,
+)
 from core.knowledge_base import FAQ_ITEMS, KNOWLEDGE_DATE, REGULATION_FACTS  # noqa: E402
 from core.link_scheme import _estimate_freight_usd  # noqa: E402
 from core.logistics import (  # noqa: E402
@@ -191,6 +200,7 @@ def _build_bootstrap() -> dict[str, Any]:
             }
             for c in CONTRACT_CATALOG
         ],
+        "agent_profile": DEFAULT_AGENT_PROFILE,
         "faq": faq_list,
     }
 
@@ -565,6 +575,92 @@ def _handle_contract(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _notify_admin_esign(text_html: str) -> None:
+    if not settings.bot_token:
+        return
+    targets: list[int | str] = list(settings.admin_user_ids)
+    if settings.admin_chat_id:
+        targets.append(settings.admin_chat_id)
+    for target in targets:
+        try:
+            httpx.post(
+                f"https://api.telegram.org/bot{settings.bot_token}/sendMessage",
+                json={"chat_id": target, "text": text_html, "parse_mode": "HTML"},
+                timeout=4.0,
+            )
+        except Exception as exc:
+            logger.warning("Admin e-sign notify failed: %s", exc)
+
+
+def _handle_sign_create(body: dict[str, Any]) -> dict[str, Any]:
+    currency = str(body.get("currency") or "CNY").upper()
+    if currency not in _VALID_CURRENCIES:
+        currency = "CNY"
+    rates = asyncio.run(fetch_cbr_rates())
+    fx_rate = rates.rate_for(currency)
+    env = create_deal_envelope(body, fx_rate=fx_rate, rates_date=rates.date)
+    _notify_admin_esign(
+        f"✍️ <b>Создан 3-сторонний пакет ЭЦП {html_lib.escape(env['id'])}</b>\n"
+        f"Плательщик: {html_lib.escape(env['payer']['name'])} (ИНН <code>{html_lib.escape(env['payer']['inn'])}</code>)\n"
+        f"Партнёр: {html_lib.escape(env['partner']['name'])} (ИНН <code>{html_lib.escape(env['partner']['inn'])}</code>)\n"
+        f"Сумма: {env['amount']:,.0f} {html_lib.escape(env['currency'])} | RevShare: {env['revshare_pct']}%\n"
+        f"Наш агентский договор включён автоматически."
+    )
+    return {"ok": True, "envelope": env}
+
+
+def _handle_sign_get(body: dict[str, Any]) -> dict[str, Any]:
+    envelope_id = str(body.get("envelope_id") or "").strip()
+    if not envelope_id:
+        return {"ok": False, "error": "Не указан envelope_id"}
+    store = ESignStore()
+    env = store.get(envelope_id)
+    if not env:
+        return {"ok": False, "error": f"Пакет {envelope_id} не найден"}
+    role = str(body.get("role") or "").strip().lower()
+    out = _format_public_envelope(env, include_codes=False)
+    if role in {"payer", "agent", "partner"}:
+        out["role_pep_code"] = generate_pep_code(envelope_id, role)
+    return {"ok": True, "envelope": out}
+
+
+def _handle_sign_list(body: dict[str, Any]) -> dict[str, Any]:
+    limit = _clamp_int(body.get("limit"), 10, 1, 30)
+    store = ESignStore()
+    rows = store.list_recent(limit=limit)
+    return {"ok": True, "envelopes": [_format_public_envelope(r, include_codes=False) for r in rows]}
+
+
+def _handle_sign_execute(body: dict[str, Any], *, ip: str = "", ua: str = "") -> dict[str, Any]:
+    envelope_id = str(body.get("envelope_id") or "").strip()
+    role = str(body.get("role") or "").strip().lower()
+    try:
+        env = sign_envelope_role(envelope_id, role, body, ip=ip, user_agent=ua)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+
+    method_lbl = "УКЭП КриптоПро" if body.get("method") == "cades_kep" else "ПЭП 63-ФЗ"
+    status_lbl = "✅ ПОЛНОСТЬЮ ПОДПИСАН (3/3)" if env["status"] == "completed" else f"Подписей: {env['signed_count']}/3"
+    _notify_admin_esign(
+        f"🔐 <b>Подписан пакет {html_lib.escape(env['id'])}</b>\n"
+        f"Сторона: <b>{html_lib.escape(role)}</b> ({method_lbl})\n"
+        f"Статус: {status_lbl}\n"
+        f"Плательщик ИНН: <code>{html_lib.escape(env['payer']['inn'])}</code>"
+    )
+    return {"ok": True, "envelope": env}
+
+
+def _handle_sign_download(body: dict[str, Any]) -> dict[str, Any]:
+    envelope_id = str(body.get("envelope_id") or "").strip()
+    artifact = str(body.get("artifact") or "audit_docx").strip()
+    role = str(body.get("role") or "").strip().lower()
+    try:
+        art = download_envelope_artifact(envelope_id, artifact, role=role)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, **art}
+
+
 def _resolve_cors_origin(req_origin: str) -> str | None:
     if not req_origin:
         return None
@@ -626,6 +722,17 @@ class handler(BaseHTTPRequestHandler):
             return
 
         action = str(body.get("action") or "").strip().lower()
+        if action == "sign_execute":
+            ip = (self.headers.get("X-Forwarded-For") or self.client_address[0] or "").split(",")[0].strip()
+            ua = self.headers.get("User-Agent") or ""
+            try:
+                res = _handle_sign_execute(body, ip=ip, ua=ua)
+                self._reply(200 if res.get("ok", True) else 400, res)
+            except Exception as exc:
+                logger.exception("Web API POST sign_execute error: %s", exc)
+                self._reply(500, {"ok": False, "error": "Signing error"})
+            return
+
         handlers_map = {
             "quote": _handle_quote,
             "logistics": _handle_logistics,
@@ -634,6 +741,10 @@ class handler(BaseHTTPRequestHandler):
             "tnved": _handle_tnved,
             "lead": _handle_lead,
             "contract": _handle_contract,
+            "sign_create": _handle_sign_create,
+            "sign_get": _handle_sign_get,
+            "sign_list": _handle_sign_list,
+            "sign_download": _handle_sign_download,
         }
         fn = handlers_map.get(action)
         if not fn:
