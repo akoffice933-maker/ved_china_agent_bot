@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, ArrowRight, Calculator, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Calculator, CheckCircle2, FileText, Loader2, ShieldAlert } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { fetchQuote } from '../lib/api'
+import { buildBotQuoteDeepLink, fetchQuote } from '../lib/api'
 import { fmtMln, fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
 import type { Currency, LeadContext, QuoteResponse, TaxMode } from '../types'
@@ -239,6 +239,22 @@ export function PaymentCalculator({ dark, defaultFee, defaultSpread, onRequestLe
           <span>Зафиксировать курс и получить КП</span>
           <ArrowRight className="h-4 w-4" />
         </button>
+
+        <a
+          href={buildBotQuoteDeepLink({
+            currency,
+            amount,
+            taxMode,
+            dutyPct,
+            freightRub,
+          })}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-300 transition-colors"
+        >
+          <FileText className="h-3.5 w-3.5" />
+          <span>Забрать КП (.docx) этого расчёта в Telegram</span>
+        </a>
       </div>
 
       {/* Results & Chart */}

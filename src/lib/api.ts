@@ -65,6 +65,37 @@ export function getUtmParams(): { utm_source: string; utm_campaign: string } {
   }
 }
 
+export function buildBotQuoteDeepLink(params: {
+  botUrl?: string
+  currency: string
+  amount: number
+  taxMode: string
+  dutyPct?: number
+  freightRub?: number
+}): string {
+  const base = (params.botUrl || 'https://t.me/Vedboten_bot').replace(/\/$/, '')
+  const taxMap: Record<string, string> = {
+    osno22: 'o22',
+    osno10: 'o10',
+    usn_exempt: 'ue',
+    usn5: 'u5',
+    usn7: 'u7',
+    art150: 'a150',
+  }
+  const cur = (params.currency || 'CNY').toUpperCase()
+  const amt = Math.max(100, Math.min(999_999_999, Math.round(params.amount || 500000)))
+  const tax = taxMap[params.taxMode] || 'o22'
+  const duty = Math.max(0, Math.min(100, Math.round(params.dutyPct ?? 10)))
+  const frk = Math.max(0, Math.min(99_999, Math.round((params.freightRub ?? 400000) / 1000)))
+  let payload = `q_${cur}_${amt}_${tax}_${duty}_${frk}`
+  const { utm_source } = getUtmParams()
+  const cleanUtm = utm_source.replace(/[^A-Za-z0-9_-]/g, '')
+  if (cleanUtm && payload.length + 2 + cleanUtm.length <= 64) {
+    payload = `${payload}__${cleanUtm}`
+  }
+  return `${base}?start=${payload}`
+}
+
 export function submitLead(params: Record<string, unknown>): Promise<{ ok: boolean; lead_id: number; source: string }> {
   const utm = getUtmParams()
   return postAction<{ ok: boolean; lead_id: number; source: string }>({

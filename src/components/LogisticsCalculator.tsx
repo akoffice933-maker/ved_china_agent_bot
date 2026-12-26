@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Award, Loader2, Package, Ship } from 'lucide-react'
+import { ArrowRight, Award, FileText, Loader2, Package, Ship } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { fetchLogistics } from '../lib/api'
+import { buildBotQuoteDeepLink, fetchLogistics } from '../lib/api'
 import { fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
 import type { CargoProfile, Currency, LeadContext, LogisticsResponse } from '../types'
@@ -230,6 +230,22 @@ export function LogisticsCalculator({ dark, profiles, onRequestLead }: Logistics
             <span>Запросить точную ставку перевозчика</span>
             <ArrowRight className="h-4 w-4" />
           </button>
+
+          <a
+            href={buildBotQuoteDeepLink({
+              currency,
+              amount,
+              taxMode,
+              dutyPct,
+              freightRub: best ? Math.round(best.freight_pre_border_rub) : 400000,
+            })}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:border-emerald-500 dark:hover:text-emerald-300 transition-colors"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            <span>Скачать КП (.docx) по этой партии в Telegram</span>
+          </a>
         </div>
 
         {/* Results */}

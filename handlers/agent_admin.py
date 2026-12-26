@@ -13,6 +13,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, Message
 from config import settings
 from core.calculator import calculate_agent_margin, fmt_pct, fmt_rub
 from core.cbr_rates import fetch_cbr_rates
+from core.crm_cards import format_partner_fixation_card_html
 from core.storage import VALID_LEAD_STATUSES, Storage
 from keyboards.menus import (
     BTN_ADMIN,
@@ -186,6 +187,23 @@ async def adm_lead_detail(cb: CallbackQuery, storage: Storage) -> None:
         parse_mode="HTML",
         reply_markup=admin_lead_detail_kb(int(lead["id"]), str(lead.get("status") or "new")),
     )
+
+
+@router.callback_query(F.data.startswith("adm:card:"))
+async def adm_lead_fixation_card(cb: CallbackQuery, storage: Storage) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Нет доступа", show_alert=True)
+        return
+    raw_id = cb.data.split(":", 2)[2]
+    if not raw_id.isdigit():
+        await cb.answer("Некорректный ID", show_alert=True)
+        return
+    lead = storage.get_lead(int(raw_id))
+    if not lead:
+        await cb.answer("Заявка не найдена", show_alert=True)
+        return
+    await cb.answer("Карточка готова — перешлите партнёру")
+    await cb.message.answer(format_partner_fixation_card_html(lead), parse_mode="HTML")
 
 
 @router.callback_query(F.data.startswith("adm:st:"))

@@ -227,5 +227,43 @@ def test_partner_crm_utm_inn_and_commissions(tmp_path) -> None:
     assert "UTM_Source" in csv_text and "7701234567" in csv_text and "PartnerPay1" in csv_text
 
 
+def test_deeplink_utm_quote_bridge_and_fixation_card() -> None:
+    from core.crm_cards import format_partner_fixation_card_html
+    from core.deeplink import build_quote_deeplink_payload, parse_start_payload
+
+    # 1. UTM deep links
+    p_utm = parse_start_payload("utm_tg_sellers")
+    assert p_utm.kind == "utm" and p_utm.utm_source == "tg_sellers"
+
+    p_cmp = parse_start_payload("u_yandex__ved2026")
+    assert p_cmp.kind == "utm" and p_cmp.utm_source == "yandex" and p_cmp.utm_campaign == "ved2026"
+
+    # 2. Website-to-Bot Quote Bridge roundtrip
+    payload = build_quote_deeplink_payload(
+        currency="CNY", amount=500000, tax_mode="osno22", duty_pct=10, freight_rub=400000, utm_source="tg_sellers"
+    )
+    assert len(payload) <= 64 and payload.startswith("q_CNY_500000_o22_10_400")
+    p_q = parse_start_payload(payload)
+    assert p_q.kind == "quote"
+    assert p_q.currency == "CNY" and p_q.amount == 500000.0 and p_q.tax_mode == "osno22"
+    assert p_q.duty_pct == 10.0 and p_q.freight_rub == 400000.0 and p_q.utm_source == "tg_sellers"
+
+    # 3. Partner INN Fixation Card (HTML-escaped)
+    card = format_partner_fixation_card_html({
+        "id": 42,
+        "company_name": "ООО <Импорт>",
+        "client_inn": "7701234567",
+        "contact": "+79990001122",
+        "tg_username": "client_boss",
+        "amount": 500000,
+        "currency": "CNY",
+        "tax_mode": "osno22",
+        "utm_source": "tg_sellers",
+        "comment": "ICBC банк",
+    })
+    assert "Lead #42" in card and "7701234567" in card and "&lt;Импорт&gt;" in card and "24 рабочих часа" in card
+
+
+
 
 

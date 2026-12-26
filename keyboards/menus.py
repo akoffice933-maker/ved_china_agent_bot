@@ -239,6 +239,7 @@ def admin_lead_detail_kb(lead_id: int, current_status: str) -> InlineKeyboardMar
         else:
             btn_row3.append(btn)
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📤 Карточка фиксации ИНН (партнёру)", callback_data=f"adm:card:{lead_id}")],
         btn_row1,
         btn_row2,
         btn_row3,

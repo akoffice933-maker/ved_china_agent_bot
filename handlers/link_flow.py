@@ -379,6 +379,8 @@ async def handle_link_lead_contact(message: Message, state: FSMContext, storage:
         tax_mode=str(ov.get("tax_mode", "osno22")),
         channel="link_calc",
         comment=f"URL: {prod.get('url', '')} | Товар: {prod.get('title', '')[:80]} | {ov.get('qty', '')} шт.",
+        utm_source=str(data.get("utm_source") or ""),
+        utm_campaign=str(data.get("utm_campaign") or ""),
     )
     await state.set_state(None)
     await message.answer(f"✅ Заявка #{lead_id} принята! Ссылка и расчёт приложены — менеджер свяжется с вами.")
