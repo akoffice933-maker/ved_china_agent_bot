@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import html as html_lib
@@ -46,6 +47,7 @@ from core.calculator import (  # noqa: E402
     compare_channels_for_client,
 )
 from core.cbr_rates import fetch_cbr_rates  # noqa: E402
+from core.contract_builder import CONTRACT_CATALOG, render_contract_docx  # noqa: E402
 from core.knowledge_base import FAQ_ITEMS, KNOWLEDGE_DATE, REGULATION_FACTS  # noqa: E402
 from core.link_scheme import _estimate_freight_usd  # noqa: E402
 from core.logistics import (  # noqa: E402
@@ -176,6 +178,19 @@ def _build_bootstrap() -> dict[str, Any]:
         },
         "regulations": REGULATION_FACTS,
         "cargo_profiles": profiles,
+        "contracts": [
+            {
+                "id": c["id"],
+                "short": c["short"],
+                "title": c["title"],
+                "badge": c["badge"],
+                "description": c["description"],
+                "counterparty_label": c["counterparty_label"],
+                "default_fee_pct": c["default_fee_pct"],
+                "clauses": c["clauses"],
+            }
+            for c in CONTRACT_CATALOG
+        ],
         "faq": faq_list,
     }
 
@@ -522,6 +537,34 @@ def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "lead_id": lead_id, "source": source_channel}
 
 
+def _handle_contract(body: dict[str, Any]) -> dict[str, Any]:
+    contract_id = str(body.get("contract_id") or "payment_agent").strip()
+    currency = str(body.get("currency") or "CNY").upper()
+    if currency not in _VALID_CURRENCIES:
+        currency = "CNY"
+    rates = asyncio.run(fetch_cbr_rates())
+    fx_rate = rates.rate_for(currency)
+    try:
+        filename, docx_bytes, applied_clauses = render_contract_docx(
+            contract_id,
+            body,
+            fx_rate=fx_rate,
+            rates_date=rates.date,
+        )
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {
+        "ok": True,
+        "contract_id": contract_id,
+        "filename": filename,
+        "size_bytes": len(docx_bytes),
+        "applied_clauses": applied_clauses,
+        "rates_date": rates.date,
+        "fx_rate": fx_rate,
+        "docx_base64": base64.b64encode(docx_bytes).decode("ascii"),
+    }
+
+
 def _resolve_cors_origin(req_origin: str) -> str | None:
     if not req_origin:
         return None
@@ -590,6 +633,7 @@ class handler(BaseHTTPRequestHandler):
             "contour": _handle_contour,
             "tnved": _handle_tnved,
             "lead": _handle_lead,
+            "contract": _handle_contract,
         }
         fn = handlers_map.get(action)
         if not fn:

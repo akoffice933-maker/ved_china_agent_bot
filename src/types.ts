@@ -30,6 +30,34 @@ export interface CargoProfile {
   requires_cz: boolean
 }
 
+export interface ContractClauseMeta {
+  key: string
+  label: string
+  default: boolean
+}
+
+export interface ContractMeta {
+  id: string
+  short: string
+  title: string
+  badge: string
+  description: string
+  counterparty_label: string
+  default_fee_pct: number
+  clauses: ContractClauseMeta[]
+}
+
+export interface ContractGenerateResponse {
+  ok: boolean
+  contract_id: string
+  filename: string
+  size_bytes: number
+  applied_clauses: string[]
+  rates_date: string
+  fx_rate: number
+  docx_base64: string
+}
+
 export interface BootstrapResponse {
   ok: boolean
   knowledge_date: string
@@ -50,6 +78,7 @@ export interface BootstrapResponse {
     cz_code_gross_rub: number
   }
   cargo_profiles: Record<string, CargoProfile>
+  contracts?: ContractMeta[]
   faq: FaqItem[]
 }
 

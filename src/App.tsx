@@ -4,6 +4,7 @@ import {
   BookOpen,
   Calculator,
   Compass,
+  FileText,
   Github,
   Scale,
   Send,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react'
 import { BreakevenCalculator } from './components/BreakevenCalculator'
 import { ContourAndTnved } from './components/ContourAndTnved'
+import { ContractGenerator } from './components/ContractGenerator'
 import { FaqSection } from './components/FaqSection'
 import { Header } from './components/Header'
 import { LeadModal } from './components/LeadModal'
@@ -23,13 +25,14 @@ import { hapticTap, initTelegramMiniApp, syncTelegramHeaderColor } from './lib/t
 import type { TelegramEnv } from './lib/telegram'
 import type { BootstrapResponse, LeadContext } from './types'
 
-type TabId = 'payment' | 'logistics' | 'breakeven' | 'contour' | 'faq'
+type TabId = 'payment' | 'logistics' | 'breakeven' | 'contour' | 'contracts' | 'faq'
 
 const TABS: Array<{ id: TabId; label: string; short: string; icon: typeof Calculator }> = [
   { id: 'payment', label: 'Расчёт платежа (КП)', short: 'Платёж', icon: Calculator },
   { id: 'logistics', label: '5 маршрутов доставки', short: 'Доставка', icon: Ship },
   { id: 'breakeven', label: 'УСН 5%/7% vs 22%', short: 'УСН vs 22%', icon: Scale },
   { id: 'contour', label: 'Маршрут и ТН ВЭД', short: 'ТН ВЭД', icon: Compass },
+  { id: 'contracts', label: 'Договоры 2026 (.docx)', short: 'Договоры', icon: FileText },
   { id: 'faq', label: 'База знаний 2026', short: 'FAQ', icon: BookOpen },
 ]
 
@@ -211,6 +214,12 @@ export default function App() {
           )}
           {activeTab === 'breakeven' && <BreakevenCalculator dark={dark} />}
           {activeTab === 'contour' && <ContourAndTnved />}
+          {activeTab === 'contracts' && (
+            <ContractGenerator
+              contracts={bootstrap.contracts || FALLBACK_BOOTSTRAP.contracts || []}
+              onRequestLead={openLeadWithContext}
+            />
+          )}
           {activeTab === 'faq' && (
             <FaqSection items={bootstrap.faq} knowledgeDate={bootstrap.knowledge_date} />
           )}

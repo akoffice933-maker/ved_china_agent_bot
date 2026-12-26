@@ -2,6 +2,7 @@ import type {
   BootstrapResponse,
   BreakevenResponse,
   ContourResponse,
+  ContractGenerateResponse,
   LogisticsResponse,
   QuoteResponse,
   TnvedResponse,
@@ -46,6 +47,10 @@ export function fetchContour(params: Record<string, unknown>): Promise<ContourRe
 
 export function fetchTnved(query: string, limit = 6): Promise<TnvedResponse> {
   return postAction<TnvedResponse>({ action: 'tnved', query, limit })
+}
+
+export function generateContract(params: Record<string, unknown>): Promise<ContractGenerateResponse> {
+  return postAction<ContractGenerateResponse>({ action: 'contract', ...params })
 }
 
 export function getUtmParams(): { utm_source: string; utm_campaign: string } {
@@ -167,5 +172,78 @@ export const FALLBACK_BOOTSTRAP: BootstrapResponse = {
       requires_cz: false,
     },
   },
+  contracts: [
+    {
+      id: 'payment_agent',
+      short: 'Платёжный агент (РФ→КНР)',
+      title: 'Агентский договор на международные расчёты (РФ → КНР)',
+      badge: 'ст. 1005 ГК · НДС 22% · ст. 40 ТК ЕАЭС',
+      description: 'С защитной оговоркой ст. 40 ТК ЕАЭС, разделением транзитной базы (без НДС), двуязычным RU/EN доп. о 3-м лице и Отчётом ст. 1008 ГК РФ.',
+      counterparty_label: 'Платёжный агент (ООО РФ)',
+      default_fee_pct: 2.5,
+      clauses: [
+        { key: 'include_st40', label: 'Защитная оговорка ст. 40 ТК ЕАЭС (ВС РФ № 303-ЭС26-8542)', default: true },
+        { key: 'include_third_party_ru_en', label: 'Двуязычное (RU/EN) доп. соглашение о 3-м лице (ст. 313 ГК)', default: true },
+      ],
+    },
+    {
+      id: 'logistics_dte',
+      short: 'Белая логистика (ДТЭ)',
+      title: 'Договор международной транспортной экспедиции (КНР → РФ)',
+      badge: 'ФЗ № 87-ФЗ · НДС 0% · СПОТ ЕАЭС',
+      description: 'Обязательная разбивка фрахта до/после границы ЕАЭС (экономия пошлины и НДС 22%), страхование по инвойсу и условия СПОТ ЕАЭС.',
+      counterparty_label: 'Логистическая компания / Экспедитор',
+      default_fee_pct: 0,
+      clauses: [
+        { key: 'include_spot', label: 'Раздел СПОТ ЕАЭС (ФЗ № 101-ФЗ, данные ТС за 5 дн., КБК ОП НДС)', default: true },
+      ],
+    },
+    {
+      id: 'customs_broker',
+      short: 'Таможенный брокер (ФТС)',
+      title: 'Договор на услуги таможенного представителя (Реестр ФТС)',
+      badge: 'ст. 401–405 ТК ЕАЭС · ПП № 1638 · ЕЛС',
+      description: 'Подача ДТ за ЭЦП брокера с прямой уплатой пошлин, сбора 73 860 ₽ и ввозного НДС 22% с ЕЛС клиента для 100% вычета НДС.',
+      counterparty_label: 'Таможенный представитель (Реестр ФТС)',
+      default_fee_pct: 0,
+      clauses: [
+        { key: 'include_cz', label: 'Контроль маркировки «Честный ЗНАК» (0,61 ₽/код с НДС 22%)', default: true },
+      ],
+    },
+    {
+      id: 'white_buyout',
+      short: 'Белый выкуп 1688 (НДС 22%)',
+      title: 'Договор поставки «Белый выкуп под ключ» (1688 / Alipay → РФ)',
+      badge: 'Гл. 30 ГК · УПД с НДС 22% · № ДТ · WB/Ozon',
+      description: 'Для селлеров и ООО без ВЭД-отдела: оплата в рублях в РФ, УПД с НДС 22%, номер ДТ в графе 11 и передача кодов ЧЗ через ЭДО.',
+      counterparty_label: 'Импортёр-Поставщик РФ (на ОСНО 22%)',
+      default_fee_pct: 5,
+      clauses: [
+        { key: 'include_cz', label: 'Передача кодов «Честного ЗНАКа» в электронном УПД по ЭДО', default: true },
+      ],
+    },
+    {
+      id: 'certification',
+      short: 'Сертификация (ФСА / ДС / СС)',
+      title: 'Договор на оценку соответствия (ДС / СС ЕАЭС / СГР)',
+      badge: 'Реестр ФСА · Реальные ПИ · ст. 14.44 КоАП',
+      description: 'Гарантия реальных испытаний в аккредитованной лаборатории, ввоз образцов для ГТД и ответственность за отзыв сертификата.',
+      counterparty_label: 'Орган / Центр сертификации',
+      default_fee_pct: 0,
+      clauses: [
+        { key: 'include_fsa_guarantee', label: 'Гарантия анти-аннулирования ФСА (перевыпуск или возврат 100%)', default: true },
+      ],
+    },
+    {
+      id: 'partner_revshare',
+      short: 'Партнёрский RevShare 24 мес.',
+      title: 'Партнёрский агентский договор VedBoten (ИНН + RevShare 24 мес.)',
+      badge: 'Фиксация ИНН 24 ч. · Survival Clause · ЭДО',
+      description: 'Договор между платформой VedBoten и ВЭД-оператором на привлечение клиентов с закреплением ИНН и RevShare на 24 мес.',
+      counterparty_label: 'ВЭД-оператор / Партнёр (Принципал)',
+      default_fee_pct: 0.4,
+      clauses: [],
+    },
+  ],
   faq: [],
 }

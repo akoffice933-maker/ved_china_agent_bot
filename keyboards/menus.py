@@ -164,8 +164,14 @@ def quote_actions_kb() -> InlineKeyboardMarkup:
 
 def docs_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="1️⃣ Оговорка о 3-м лице (в ВЭД-контракт)", callback_data="cl:third_party")],
-        [InlineKeyboardButton(text="2️⃣ Оговорка в агентский договор РФ (НДС 22%)", callback_data="cl:agency_rf")],
+        [InlineKeyboardButton(text="📄 01. Договор платёжного агента (.docx)", callback_data="ctr:payment_agent")],
+        [InlineKeyboardButton(text="🚢 02. Договор белой логистики ДТЭ (.docx)", callback_data="ctr:logistics_dte")],
+        [InlineKeyboardButton(text="🛃 03. Договор таможенного брокера (.docx)", callback_data="ctr:customs_broker")],
+        [InlineKeyboardButton(text="📦 04. Белый выкуп 1688 (НДС 22%, .docx)", callback_data="ctr:white_buyout")],
+        [InlineKeyboardButton(text="🛡 05. Договор сертификации ФСА (.docx)", callback_data="ctr:certification")],
+        [InlineKeyboardButton(text="🤝 06. Партнёрский RevShare 24 мес. (.docx)", callback_data="ctr:partner_revshare")],
+        [InlineKeyboardButton(text="1️⃣ Оговорка о 3-м лице (текст)", callback_data="cl:third_party")],
+        [InlineKeyboardButton(text="2️⃣ Оговорка в агентский договор РФ", callback_data="cl:agency_rf")],
         [InlineKeyboardButton(text="3️⃣ Оговорка ФЗ № 282-ФЗ (крипто → КНР)", callback_data="cl:crypto_282")],
         [InlineKeyboardButton(text="✅ Предплатёжный чеклист (10 пунктов)", callback_data="cl:checklist")],
     ])
