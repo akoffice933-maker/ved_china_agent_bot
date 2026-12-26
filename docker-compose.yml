@@ -1,0 +1,48 @@
+services:
+  ved-china-bot:
+    build: .
+    container_name: ved_china_agent_bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+
+  ved-china-mcp:
+    build: .
+    container_name: ved_china_mcp_http
+    profiles: ["mcp"]
+    restart: unless-stopped
+    command: ["python", "-m", "mcp_server.http_server", "--host", "0.0.0.0", "--port", "8765"]
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./data:/app/data
+
+  # Опциональный JS-рендерер и антибот-шлюз (GitHub: unclecode/crawl4ai v0.8.5, Apache-2.0)
+  # Запуск: docker compose --profile scraper up -d  (в .env указать CRAWL4AI_URL=http://crawl4ai:11235)
+  crawl4ai:
+    image: unclecode/crawl4ai:0.8.5
+    container_name: ved_crawl4ai
+    profiles: ["scraper"]
+    restart: unless-stopped
+    shm_size: "1g"
+    ports:
+      - "127.0.0.1:11235:11235"
+
+  # Собственный микросервис парсинга (curl_cffi + Patchright + extruct, Apache-2.0 / BSD-3)
+  # Запуск: docker compose --profile scraper-local up -d --build
+  # В .env указать: SCRAPER_API_URL=http://scraper-local:8089/scrape и SCRAPER_API_KEY=<SCRAPER_SERVICE_TOKEN>
+  scraper-local:
+    build: ./scraper_service
+    container_name: ved_scraper_local
+    profiles: ["scraper-local"]
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8089:8089"
+    volumes:
+      - ./scraper_data:/data

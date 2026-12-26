@@ -1,0 +1,156 @@
+"""Клавиатуры главного меню и inline-шагов Telegram-бота."""
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+)
+
+BTN_CALC = "🧮 Расчёт платежа (КП)"
+BTN_LOGISTICS = "🚢 Доставка и таможня"
+BTN_LINK = "🔗 Расчёт по ссылке"
+BTN_CONTOUR = "🧭 Подобрать маршрут"
+BTN_BREAKEVEN = "⚖️ 5% / 7% vs НДС 22%"
+BTN_FOREIGN = "⚠️ Агент-нерезидент (148/161)"
+BTN_DOCS = "📄 Оговорки и документы"
+BTN_RATES = "💱 Курсы ЦБ РФ"
+BTN_LEAD = "📞 Оставить заявку"
+BTN_ADMIN = "💼 Маржа агента (админ)"
+
+
+def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
+    rows = [
+        [KeyboardButton(text=BTN_LINK), KeyboardButton(text=BTN_LOGISTICS)],
+        [KeyboardButton(text=BTN_CALC), KeyboardButton(text=BTN_CONTOUR)],
+        [KeyboardButton(text=BTN_BREAKEVEN), KeyboardButton(text=BTN_FOREIGN)],
+        [KeyboardButton(text=BTN_DOCS), KeyboardButton(text=BTN_RATES)],
+        [KeyboardButton(text=BTN_LEAD)],
+    ]
+    if is_admin:
+        rows.append([KeyboardButton(text=BTN_ADMIN)])
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def link_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
+    toggle_label = "🔁 Пересчитать на УСН (б/в)" if tax_mode in ("osno22", "osno10", "art150") else "🔁 Пересчитать на ОСНО 22%"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=toggle_label, callback_data="lnk:toggle_tax")],
+        [InlineKeyboardButton(text="✏️ Уточнить цену / кол-во / вес", callback_data="lnk:refine")],
+        [InlineKeyboardButton(text="📄 Скачать КП + схему (.docx)", callback_data="lnk:docx")],
+        [InlineKeyboardButton(text="📞 Оставить заявку на этот товар", callback_data="lnk:lead")],
+    ])
+
+
+def logistics_profiles_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📦 Малый 500 кг (электроника, 200k CNY)", callback_data="logp:small_500kg")],
+        [InlineKeyboardButton(text="📊 Эталон LCL 1,5 т (500k CNY)", callback_data="logp:lcl_500k")],
+        [InlineKeyboardButton(text="🚢 FCL 40'HQ 18 т (2,0 млн CNY)", callback_data="logp:fcl_40hq")],
+        [InlineKeyboardButton(text="📋 Сборы ПП № 1638 + ЧЗ + СПОТ", callback_data="logp:refs")],
+    ])
+
+
+def currency_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🇨🇳 CNY (юань)", callback_data="cur:CNY"),
+            InlineKeyboardButton(text="🇺🇸 USD (доллар)", callback_data="cur:USD"),
+            InlineKeyboardButton(text="🇪🇺 EUR (евро)", callback_data="cur:EUR"),
+        ],
+        [InlineKeyboardButton(text="🇷🇺 RUB (рубль)", callback_data="cur:RUB")],
+    ])
+
+
+def tax_mode_kb(prefix: str = "tax") -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="ОСНО · НДС 22% (с вычетом)", callback_data=f"{prefix}:osno22")],
+        [InlineKeyboardButton(text="ОСНО · НДС 10% (льготные товары)", callback_data=f"{prefix}:osno10")],
+        [InlineKeyboardButton(text="УСН до 20 млн (освобожд. ст. 145)", callback_data=f"{prefix}:usn_exempt")],
+        [
+            InlineKeyboardButton(text="УСН 5% (без вычета)", callback_data=f"{prefix}:usn5"),
+            InlineKeyboardButton(text="УСН 7% (без вычета)", callback_data=f"{prefix}:usn7"),
+        ],
+        [InlineKeyboardButton(text="ОСНО · ст. 150 НК (0% ввозн. НДС)", callback_data=f"{prefix}:art150")],
+    ])
+
+
+def freight_presets_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="0 ₽", callback_data="fr:0"),
+            InlineKeyboardButton(text="200 000 ₽", callback_data="fr:200000"),
+            InlineKeyboardButton(text="400 000 ₽", callback_data="fr:400000"),
+        ],
+        [
+            InlineKeyboardButton(text="600 000 ₽", callback_data="fr:600000"),
+            InlineKeyboardButton(text="1 000 000 ₽", callback_data="fr:1000000"),
+        ],
+    ])
+
+
+def duty_presets_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="0%", callback_data="dt:0"),
+            InlineKeyboardButton(text="5%", callback_data="dt:5"),
+            InlineKeyboardButton(text="10%", callback_data="dt:10"),
+            InlineKeyboardButton(text="15%", callback_data="dt:15"),
+            InlineKeyboardButton(text="20%", callback_data="dt:20"),
+        ]
+    ])
+
+
+def tnved_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🟢 Гражданский товар (не двойное)", callback_data="tn:clean")],
+        [InlineKeyboardButton(text="🟡 Гр. 84/85/90, станки, электроника", callback_data="tn:dual")],
+        [InlineKeyboardButton(text="🔴 Двойного назначения / санкции ЕС-США", callback_data="tn:sanct")],
+    ])
+
+
+def china_bank_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="ВТБ Шанхай / Куньлунь / спец. банк", callback_data="cb:vtb")],
+        [InlineKeyboardButton(text="Региональный банк КНР (rural/city)", callback_data="cb:regional")],
+        [InlineKeyboardButton(text="ICBC / CCB / BOC / ABC (Big 4)", callback_data="cb:big4")],
+    ])
+
+
+def quote_actions_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="📄 Скачать КП (.docx)", callback_data="doc:kp"),
+            InlineKeyboardButton(text="📋 Отчёт ст. 1008 (.docx)", callback_data="doc:report"),
+        ],
+        [InlineKeyboardButton(text="📞 Запросить точный курс / заявку", callback_data="lead:from_quote")],
+    ])
+
+
+def docs_menu_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="1️⃣ Оговорка о 3-м лице (в ВЭД-контракт)", callback_data="cl:third_party")],
+        [InlineKeyboardButton(text="2️⃣ Оговорка в агентский договор РФ (НДС 22%)", callback_data="cl:agency_rf")],
+        [InlineKeyboardButton(text="3️⃣ Оговорка ФЗ № 282-ФЗ (крипто → КНР)", callback_data="cl:crypto_282")],
+        [InlineKeyboardButton(text="✅ Предплатёжный чеклист (10 пунктов)", callback_data="cl:checklist")],
+    ])
+
+
+def sales_type_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="B2B (покупателям нужен входной НДС 22%)", callback_data="st:b2b")],
+        [InlineKeyboardButton(text="B2C / маркетплейсы (цена P фиксирована)", callback_data="st:b2c")],
+    ])
+
+
+def usn_object_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="УСН «Доходы − Расходы» 15%", callback_data="uo:dr15")],
+        [InlineKeyboardButton(text="УСН «Доходы» 6%", callback_data="uo:d6")],
+    ])
+
+
+def admin_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📊 Статистика заявок и расчётов", callback_data="adm:stats")],
+        [InlineKeyboardButton(text="📥 Выгрузить заявки (CSV)", callback_data="adm:csv")],
+    ])

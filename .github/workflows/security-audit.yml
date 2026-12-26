@@ -1,0 +1,56 @@
+name: Security & Code Review Audit
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  python-audit:
+    name: Ruff + Bandit + Mypy + Pytest + pip-audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install prod + audit dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Ruff lint & security rules (astral-sh/ruff)
+        run: ruff check . --select E,F,W,B,S,ASYNC --ignore E501,E402,S101,S110,S112,S603
+
+      - name: Bandit SAST — fail on Medium+ (PyCQA/bandit)
+        run: bandit -r . -x ./tests -ll -ii
+
+      - name: Mypy static type checks
+        run: mypy core/cbr_rates.py core/storage.py core/supabase_storage.py core/supabase_fsm.py core/advisor.py core/product_parser.py api/ --ignore-missing-imports --follow-imports=silent
+
+      - name: pip-audit CVE scan (pypa/pip-audit)
+        run: pip-audit -r requirements.txt
+
+      - name: Run full Pytest suite (incl. security regression tests)
+        run: pytest -v tests/
+
+  secret-scan:
+    name: Gitleaks Secret Detection
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks scan (gitleaks/gitleaks-action)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

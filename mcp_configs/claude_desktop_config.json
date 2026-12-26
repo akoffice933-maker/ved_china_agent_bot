@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "ved-china-agent": {
+      "command": "python3",
+      "args": ["-m", "mcp_server.stdio_server"],
+      "cwd": "/ABSOLUTE/PATH/TO/ved_china_agent_bot",
+      "env": {
+        "PYTHONIOENCODING": "utf-8",
+        "COMPANY_NAME": "ООО «ВЭД-Партнёр»",
+        "COMPANY_INN": "7700000000",
+        "DB_PATH": "data/ved_agent.db"
+      }
+    }
+  }
+}

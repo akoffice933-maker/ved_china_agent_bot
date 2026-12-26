@@ -1,0 +1,14 @@
+# Продакшен-зависимости (лёгкий бандл — совместим с Vercel Serverless < 250 МБ и Docker)
+aiogram>=3.13.0,<4.0.0
+defusedxml>=0.7.1,<1.0.0
+httpx>=0.27.0,<1.0.0
+pydantic>=2.7.0,<3.0.0
+python-dotenv>=1.0.1,<2.0.0
+python-docx>=1.1.2,<2.0.0
+
+# ====== ОПЦИОНАЛЬНЫЕ GITHUB-УСИЛИТЕЛИ (см. GITHUB_INTEGRATIONS.md) ======
+# Раскомментируйте для VPS/Docker (все имеют коммерчески безопасные лицензии):
+# curl_cffi>=0.14.0          # Apache-2.0: TLS/JA3 + HTTP/2 имитация Chrome (Tier 1, без браузера)
+# extruct>=0.17.0            # BSD-3-Clause: JSON-LD, Microdata, OpenGraph, RDFa
+# patchright>=1.50.0         # Apache-2.0: пропатченный Playwright без утечки Runtime.enable
+# scrapling>=0.4.0           # BSD-3-Clause: адаптивный парсер + Patchright-уровень

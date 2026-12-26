@@ -1,0 +1,28 @@
+{
+  "servers": {
+    "ved-china-agent": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["-m", "mcp_server.stdio_server"],
+      "cwd": "${workspaceFolder}/ved_china_agent_bot",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    "ved-china-agent-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:mcp_token}"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "mcp_token",
+      "type": "promptString",
+      "description": "Bearer token (MCP_AUTH_TOKEN)",
+      "password": true
+    }
+  ]
+}

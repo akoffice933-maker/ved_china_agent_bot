@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "functions": {
+    "api/webhook.py": { "maxDuration": 60 },
+    "api/mcp.py": { "maxDuration": 60 },
+    "api/health.py": { "maxDuration": 15 },
+    "api/set_webhook.py": { "maxDuration": 15 }
+  },
+  "rewrites": [
+    { "source": "/health", "destination": "/api/health" },
+    { "source": "/webhook", "destination": "/api/webhook" },
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/set-webhook", "destination": "/api/set_webhook" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }
+  ]
+}

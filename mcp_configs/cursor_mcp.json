@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "ved-china-agent-stdio": {
+      "command": "python3",
+      "args": ["-m", "mcp_server.stdio_server"],
+      "cwd": "/ABSOLUTE/PATH/TO/ved_china_agent_bot",
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    },
+    "ved-china-agent-http": {
+      "url": "http://127.0.0.1:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_MCP_AUTH_TOKEN"
+      }
+    }
+  }
+}

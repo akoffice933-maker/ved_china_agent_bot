@@ -1,0 +1,12 @@
+data/
+scraper_data/
+scraper_service/
+tests/
+examples/
+.env
+.pytest_cache/
+__pycache__/
+*.db
+*.zip
+Dockerfile
+docker-compose.yml
