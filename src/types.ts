@@ -111,6 +111,72 @@ export interface SignEnvelope {
   updated_at: string
 }
 
+export interface ExportPartner {
+  id: string
+  rank: number
+  name: string
+  legal_name: string
+  inn: string
+  fts_license: string
+  cn_hubs: string
+  url: string
+  telegram: string
+  best_for: string
+  buyout_fee_pct: number
+  fx_spread_pct: number
+  broker_fee_rub: number
+  cn_export_doc_usd: number
+  min_order_usd: number
+  vedboten_revshare_pct: number
+  pros: string[]
+  contract_scheme: string
+}
+
+export interface PartnerQuoteItem {
+  partner_id: string
+  rank: number
+  name: string
+  legal_name: string
+  inn: string
+  fts_license: string
+  cn_hubs: string
+  url: string
+  telegram: string
+  best_for: string
+  contract_scheme: string
+  pros: string[]
+  buyout_fee_pct: number
+  fx_spread_pct: number
+  broker_fee_rub: number
+  cn_export_doc_usd: number
+  min_order_usd: number
+  vedboten_revshare_pct: number
+  goods_rub: number
+  buyout_fee_rub: number
+  fx_spread_rub: number
+  cn_export_doc_rub: number
+  freight_total_rub: number
+  duty_rub: number
+  customs_fee_rub: number
+  import_vat_rub: number
+  cz_total_rub: number
+  cash_out_rub: number
+  net_landed_cost_rub: number
+  overhead_pct: number
+  cost_per_unit_rub: number
+  cost_per_kg_rub: number
+  vedboten_revshare_rub: number
+  below_min_order: boolean
+  is_best_net: boolean
+}
+
+export interface PartnersQuoteResponse {
+  ok: boolean
+  rates_date: string
+  amount_cny: number
+  quotes: PartnerQuoteItem[]
+}
+
 export interface BootstrapResponse {
   ok: boolean
   knowledge_date: string
@@ -133,6 +199,7 @@ export interface BootstrapResponse {
   cargo_profiles: Record<string, CargoProfile>
   contracts?: ContractMeta[]
   agent_profile?: AgentProfile
+  export_partners?: ExportPartner[]
   faq: FaqItem[]
 }
 

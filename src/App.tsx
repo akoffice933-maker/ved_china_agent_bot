@@ -55,16 +55,19 @@ export default function App() {
   })
   const [bootstrap, setBootstrap] = useState<BootstrapResponse>(FALLBACK_BOOTSTRAP)
   const [urlParams] = useState(() => {
-    if (typeof window === 'undefined') return { tab: '', envelope: '', role: '' }
+    if (typeof window === 'undefined') return { tab: '', envelope: '', role: '', partner: '' }
     const sp = new URLSearchParams(window.location.search)
     return {
       tab: sp.get('tab') || '',
       envelope: sp.get('envelope') || '',
       role: sp.get('role') || '',
+      partner: sp.get('partner') || '',
     }
   })
+  const [selectedPartnerId, setSelectedPartnerId] = useState<string>(urlParams.partner || '')
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (urlParams.tab === 'esign' || urlParams.envelope) return 'esign'
+    if (urlParams.tab === 'logistics') return 'logistics'
     if (urlParams.tab === 'contracts') return 'contracts'
     return 'payment'
   })
@@ -226,6 +229,11 @@ export default function App() {
               dark={dark}
               profiles={bootstrap.cargo_profiles}
               onRequestLead={openLeadWithContext}
+              onPickPartnerForSign={(partnerId) => {
+                setSelectedPartnerId(partnerId)
+                setActiveTab('esign')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
             />
           )}
           {activeTab === 'breakeven' && <BreakevenCalculator dark={dark} />}
@@ -234,6 +242,16 @@ export default function App() {
             <ContractGenerator
               contracts={bootstrap.contracts || FALLBACK_BOOTSTRAP.contracts || []}
               onRequestLead={openLeadWithContext}
+            />
+          )}
+          {activeTab === 'esign' && (
+            <DigitalSignRoom
+              contracts={bootstrap.contracts || FALLBACK_BOOTSTRAP.contracts || []}
+              agentProfile={bootstrap.agent_profile}
+              exportPartners={bootstrap.export_partners || []}
+              initialPartnerId={selectedPartnerId || undefined}
+              initialEnvelopeId={urlParams.envelope || undefined}
+              initialRole={(urlParams.role as SignRole) || undefined}
             />
           )}
           {activeTab === 'faq' && (

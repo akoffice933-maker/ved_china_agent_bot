@@ -4,6 +4,7 @@ import type {
   ContourResponse,
   ContractGenerateResponse,
   LogisticsResponse,
+  PartnersQuoteResponse,
   QuoteResponse,
   SignEnvelope,
   TnvedResponse,
@@ -36,6 +37,10 @@ export function fetchQuote(params: Record<string, unknown>): Promise<QuoteRespon
 
 export function fetchLogistics(params: Record<string, unknown>): Promise<LogisticsResponse> {
   return postAction<LogisticsResponse>({ action: 'logistics', ...params })
+}
+
+export function fetchPartnersQuote(params: Record<string, unknown>): Promise<PartnersQuoteResponse> {
+  return postAction<PartnersQuoteResponse>({ action: 'partners_quote', ...params })
 }
 
 export function fetchBreakeven(params: Record<string, unknown>): Promise<BreakevenResponse> {

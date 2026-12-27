@@ -14,7 +14,17 @@ from aiogram.types import BotCommand
 from config import settings
 from core.storage import get_storage
 from core.supabase_storage import SupabaseStorage
-from handlers import agent_admin, breakeven_flow, calc_flow, chat_handler, common, docs_flow, link_flow, logistics_flow
+from handlers import (
+    agent_admin,
+    breakeven_flow,
+    calc_flow,
+    chat_handler,
+    common,
+    docs_flow,
+    link_flow,
+    logistics_flow,
+    partners_flow,
+)
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level, logging.INFO),
@@ -29,6 +39,7 @@ async def on_startup(bot: Bot) -> None:
         BotCommand(command="link", description="Расчёт по ссылке на товар + схема"),
         BotCommand(command="calc", description="Пошаговый расчёт партии и КП (.docx)"),
         BotCommand(command="logistics", description="Доставка и таможня (5 маршрутов 2026)"),
+        BotCommand(command="partners", description="Шорт-лист 5 экспорт-партнёров КНР"),
         BotCommand(command="contour", description="Подбор маршрута А / Б / В"),
         BotCommand(command="rates", description="Обновить курсы ЦБ РФ"),
         BotCommand(command="help", description="Справка и примеры запросов"),
@@ -70,6 +81,7 @@ async def main() -> None:
     dp.include_router(link_flow.router)
     dp.include_router(breakeven_flow.router)
     dp.include_router(docs_flow.router)
+    dp.include_router(partners_flow.router)
     dp.include_router(agent_admin.router)
     dp.include_router(chat_handler.router)
 

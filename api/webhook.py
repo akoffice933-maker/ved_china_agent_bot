@@ -81,6 +81,7 @@ def _get_dispatcher() -> Any:
             docs_flow,
             link_flow,
             logistics_flow,
+            partners_flow,
         )
 
         storage = get_storage(
@@ -102,6 +103,7 @@ def _get_dispatcher() -> Any:
         dp.include_router(link_flow.router)
         dp.include_router(breakeven_flow.router)
         dp.include_router(docs_flow.router)
+        dp.include_router(partners_flow.router)
         dp.include_router(agent_admin.router)
         dp.include_router(chat_handler.router)
 

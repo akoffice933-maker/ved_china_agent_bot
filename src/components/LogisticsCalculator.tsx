@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Award, FileText, Loader2, Package, Ship } from 'lucide-react'
+import { ArrowRight, Award, Building2, FileSignature, FileText, Loader2, Package, ShieldCheck, Ship } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { buildBotQuoteDeepLink, fetchLogistics } from '../lib/api'
+import { buildBotQuoteDeepLink, fetchLogistics, fetchPartnersQuote } from '../lib/api'
 import { fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
-import type { CargoProfile, Currency, LeadContext, LogisticsResponse } from '../types'
+import type { CargoProfile, Currency, LeadContext, LogisticsResponse, PartnerQuoteItem } from '../types'
 
 interface LogisticsCalculatorProps {
   dark: boolean
   profiles: Record<string, CargoProfile>
   onRequestLead: (ctx: LeadContext) => void
+  onPickPartnerForSign?: (partnerId: string) => void
 }
 
-export function LogisticsCalculator({ dark, profiles, onRequestLead }: LogisticsCalculatorProps) {
+export function LogisticsCalculator({
+  dark,
+  profiles,
+  onRequestLead,
+  onPickPartnerForSign,
+}: LogisticsCalculatorProps) {
   const [amount, setAmount] = useState<number>(500000)
   const [currency, setCurrency] = useState<Currency>('CNY')
   const [weightKg, setWeightKg] = useState<number>(1500)
@@ -24,6 +30,7 @@ export function LogisticsCalculator({ dark, profiles, onRequestLead }: Logistics
   const [requiresCz, setRequiresCz] = useState<boolean>(false)
 
   const [data, setData] = useState<LogisticsResponse | null>(null)
+  const [partnerQuotes, setPartnerQuotes] = useState<PartnerQuoteItem[]>([])
   const [loading, setLoading] = useState<boolean>(false)
 
   const applyProfile = (key: string) => {
@@ -45,7 +52,7 @@ export function LogisticsCalculator({ dark, profiles, onRequestLead }: Logistics
     const timer = setTimeout(async () => {
       setLoading(true)
       try {
-        const res = await fetchLogistics({
+        const payload = {
           amount,
           currency,
           weight_kg: weightKg,
@@ -55,8 +62,17 @@ export function LogisticsCalculator({ dark, profiles, onRequestLead }: Logistics
           tax_mode: taxMode,
           is_radioelectronics: isRadio,
           requires_cz: requiresCz,
-        })
-        if (active) setData(res)
+        }
+        const [res, pRes] = await Promise.all([
+          fetchLogistics(payload),
+          fetchPartnersQuote({ ...payload, route: 'direct_rail' }).catch(() => null),
+        ])
+        if (active) {
+          setData(res)
+          if (pRes?.ok && Array.isArray(pRes.quotes)) {
+            setPartnerQuotes(pRes.quotes)
+          }
+        }
       } finally {
         if (active) setLoading(false)
       }
@@ -368,6 +384,124 @@ export function LogisticsCalculator({ dark, profiles, onRequestLead }: Logistics
           </div>
         </div>
       </div>
+
+      {/* 5 Export Partners Shortlist Comparison */}
+      {partnerQuotes.length > 0 && (
+        <div className="card-surface rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                <Building2 className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
+                Шорт-лист 5 экспорт-партнёров КНР (выкуп 1688/фабрика + экспортная лицензия КНР + белая таможня РФ)
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                Сравнение полной белой себестоимости с учётом комиссии выкупа, спреда конвертации, экспортных документов КНР и брокерского оформления ДТ.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Прямой ЖД + ФТС РФ
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {partnerQuotes.map((pq) => (
+              <div
+                key={pq.partner_id}
+                className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all ${
+                  pq.is_best_net
+                    ? 'border-emerald-500 bg-emerald-50/40 ring-1 ring-emerald-500/40 dark:border-emerald-500/70 dark:bg-emerald-950/20'
+                    : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/70'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                        <span>{pq.rank}. {pq.name}</span>
+                        {pq.is_best_net && (
+                          <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            Мин. цена
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">{pq.fts_license}</div>
+                    </div>
+                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      +{fmtPct(pq.overhead_pct, 1)}
+                    </span>
+                  </div>
+
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                    <div><b>Хабы КНР:</b> {pq.cn_hubs}</div>
+                    <div className="mt-0.5 text-slate-500 dark:text-slate-400">{pq.best_for}</div>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-50 p-2.5 text-[11px] space-y-1 tabular-nums dark:bg-slate-950/60">
+                    <div className="flex justify-between text-slate-900 dark:text-white">
+                      <span className="font-semibold">Чистая себестоимость:</span>
+                      <b className="text-sm">{fmtRub(pq.net_landed_cost_rub)}</b>
+                    </div>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>Cash Out (живые деньги):</span>
+                      <b>{fmtRub(pq.cash_out_rub)}</b>
+                    </div>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>Выкуп {pq.buyout_fee_pct}% + спред {pq.fx_spread_pct}%:</span>
+                      <b>{fmtRub(pq.buyout_fee_rub + pq.fx_spread_rub)}</b>
+                    </div>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>Брокер РФ + экспорт КНР:</span>
+                      <b>{fmtRub(pq.broker_fee_rub + pq.cn_export_doc_rub)}</b>
+                    </div>
+                    <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                      <span>На 1 шт. / 1 кг:</span>
+                      <b>{fmtRub(pq.cost_per_unit_rub)} / {fmtRub(pq.cost_per_kg_rub)}</b>
+                    </div>
+                    {pq.below_min_order && (
+                      <div className="pt-1 text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                        ⚠️ Партия ниже ориентира мин. заказа (${pq.min_order_usd.toLocaleString('ru-RU')})
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  {onPickPartnerForSign && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('medium')
+                        onPickPartnerForSign(pq.partner_id)
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 transition-colors cursor-pointer"
+                    >
+                      <FileSignature className="h-3.5 w-3.5" />
+                      На ЭЦП (3 ст.)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hapticTap('light')
+                      onRequestLead({
+                        amount,
+                        currency,
+                        tax_mode: taxMode,
+                        summary: `Экспорт-партнёр КНР: ${pq.name} (${pq.fts_license}) · ${amount} ${currency}, ${weightKg} кг, ${volumeM3} м³ · Чистая ${fmtRub(pq.net_landed_cost_rub)}`,
+                      })
+                    }}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 transition-colors cursor-pointer"
+                  >
+                    Заявка
+                    <ArrowRight className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

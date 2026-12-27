@@ -26,11 +26,13 @@ import {
 } from '../lib/cryptopro'
 import type { CryptoProCert } from '../lib/cryptopro'
 import { hapticTap } from '../lib/telegram'
-import type { AgentProfile, ContractMeta, Currency, SignEnvelope, SignRole, TaxMode } from '../types'
+import type { AgentProfile, ContractMeta, Currency, ExportPartner, SignEnvelope, SignRole, TaxMode } from '../types'
 
 interface Props {
   contracts: ContractMeta[]
   agentProfile?: AgentProfile
+  exportPartners?: ExportPartner[]
+  initialPartnerId?: string
   initialEnvelopeId?: string
   initialRole?: SignRole
 }
@@ -73,10 +75,13 @@ function triggerBase64Download(b64: string, filename: string, mime: string) {
 export function DigitalSignRoom({
   contracts,
   agentProfile,
+  exportPartners = [],
+  initialPartnerId,
   initialEnvelopeId,
   initialRole,
 }: Props) {
   const clientContracts = contracts.filter((c) => c.id !== 'partner_revshare')
+  const [selectedShortlistId, setSelectedShortlistId] = useState<string>(initialPartnerId || '')
 
   // Creation form state
   const [clientContractId, setClientContractId] = useState(clientContracts[0]?.id || 'payment_agent')
@@ -120,6 +125,17 @@ export function DigitalSignRoom({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [copiedRole, setCopiedRole] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!initialPartnerId || !exportPartners.length) return
+    const found = exportPartners.find((p) => p.id === initialPartnerId)
+    if (!found) return
+    setSelectedShortlistId(found.id)
+    setPartnerName(`${found.name} (${found.legal_name})`)
+    if (/^\d{10,12}$/.test(found.inn)) setPartnerInn(found.inn)
+    setAgentFeePct(found.buyout_fee_pct)
+    setRevsharePct(found.vedboten_revshare_pct)
+  }, [initialPartnerId, exportPartners])
 
   const refreshRecent = async () => {
     try {
@@ -408,9 +424,44 @@ export function DigitalSignRoom({
 
             {/* Party 3: Partner */}
             <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3 space-y-2 dark:border-blue-900/50 dark:bg-blue-950/20">
-              <div className="text-[11px] font-bold text-blue-900 dark:text-blue-300">
-                Сторона 3: Партнёр (ВЭД-оператор)
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <div className="text-[11px] font-bold text-blue-900 dark:text-blue-300">
+                  Сторона 3: Партнёр (ВЭД-оператор · КНР экспортёр)
+                </div>
+                {exportPartners.length > 0 && (
+                  <span className="text-[10px] text-blue-700 dark:text-blue-400">
+                    Шорт-лист 5 партнёров:
+                  </span>
+                )}
               </div>
+              {exportPartners.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {exportPartners.map((ep) => {
+                    const active = selectedShortlistId === ep.id
+                    return (
+                      <button
+                        key={ep.id}
+                        type="button"
+                        onClick={() => {
+                          hapticTap('light')
+                          setSelectedShortlistId(ep.id)
+                          setPartnerName(`${ep.name} (${ep.legal_name})`)
+                          if (/^\d{10,12}$/.test(ep.inn)) setPartnerInn(ep.inn)
+                          setAgentFeePct(ep.buyout_fee_pct)
+                          setRevsharePct(ep.vedboten_revshare_pct)
+                        }}
+                        className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'border border-blue-200 bg-white text-blue-800 hover:bg-blue-100 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950'
+                        }`}
+                      >
+                        {ep.rank}. {ep.name} · {ep.buyout_fee_pct}%
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <input
                   value={partnerName}

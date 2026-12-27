@@ -58,6 +58,7 @@ from core.esign import (  # noqa: E402
     sign_envelope_role,
 )
 from core.knowledge_base import FAQ_ITEMS, KNOWLEDGE_DATE, REGULATION_FACTS  # noqa: E402
+from core.partners import EXPORT_PARTNERS, calculate_partner_quotes  # noqa: E402
 from core.link_scheme import _estimate_freight_usd  # noqa: E402
 from core.logistics import (  # noqa: E402
     CARGO_PROFILES,
@@ -201,6 +202,7 @@ def _build_bootstrap() -> dict[str, Any]:
             for c in CONTRACT_CATALOG
         ],
         "agent_profile": DEFAULT_AGENT_PROFILE,
+        "export_partners": EXPORT_PARTNERS,
         "faq": faq_list,
     }
 
@@ -661,6 +663,44 @@ def _handle_sign_download(body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, **art}
 
 
+def _handle_partners_quote(body: dict[str, Any]) -> dict[str, Any]:
+    rates = asyncio.run(fetch_cbr_rates())
+    currency = str(body.get("currency") or "CNY").upper()
+    if currency not in _VALID_CURRENCIES:
+        currency = "CNY"
+    amount = _clamp_float(body.get("amount"), 200_000.0, 100.0, 1_000_000_000.0)
+    amount_cny = amount if currency == "CNY" else (amount * rates.rate_for(currency) / max(0.01, rates.cny))
+    tax_mode = str(body.get("tax_mode") or "osno22")
+    if tax_mode not in _VALID_TAX_MODES:
+        tax_mode = "osno22"
+    route_raw = str(body.get("route") or "direct_rail")
+    route: RouteCode = route_raw if route_raw in _ALL_ROUTES else "direct_rail"  # type: ignore[assignment]
+    weight_kg = _clamp_float(body.get("weight_kg"), 1500.0, 1.0, 1_000_000.0)
+    volume_m3 = _clamp_float(body.get("volume_m3"), 6.0, 0.05, 50_000.0)
+    units = _clamp_int(body.get("units"), 1000, 1, 100_000_000)
+    duty_pct = _clamp_float(body.get("duty_pct"), 10.0, 0.0, 100.0)
+
+    quotes = calculate_partner_quotes(
+        amount_cny=amount_cny,
+        cny_rate=rates.cny,
+        usd_rate=rates.usd,
+        weight_kg=weight_kg,
+        volume_m3=volume_m3,
+        units=units,
+        duty_pct=duty_pct,
+        tax_mode=tax_mode,
+        route=route,
+        is_radioelectronics=bool(body.get("is_radioelectronics", False)),
+        requires_cz=bool(body.get("requires_cz", False)),
+    )
+    return {
+        "ok": True,
+        "rates_date": rates.date,
+        "amount_cny": round(amount_cny, 2),
+        "quotes": quotes,
+    }
+
+
 def _resolve_cors_origin(req_origin: str) -> str | None:
     if not req_origin:
         return None
@@ -745,6 +785,7 @@ class handler(BaseHTTPRequestHandler):
             "sign_get": _handle_sign_get,
             "sign_list": _handle_sign_list,
             "sign_download": _handle_sign_download,
+            "partners_quote": _handle_partners_quote,
         }
         fn = handlers_map.get(action)
         if not fn:

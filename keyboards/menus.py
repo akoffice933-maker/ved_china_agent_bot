@@ -15,6 +15,7 @@ BTN_BREAKEVEN = "⚖️ 5% / 7% vs НДС 22%"
 BTN_FOREIGN = "⚠️ Агент-нерезидент (148/161)"
 BTN_DOCS = "📄 Оговорки и документы"
 BTN_RATES = "💱 Курсы ЦБ РФ"
+BTN_PARTNERS = "🤝 5 экспорт-партнёров КНР"
 BTN_LEAD = "📞 Оставить заявку"
 BTN_ADMIN = "💼 Маржа агента (админ)"
 
@@ -27,6 +28,7 @@ MAIN_MENU_BUTTONS: frozenset[str] = frozenset({
     BTN_FOREIGN,
     BTN_DOCS,
     BTN_RATES,
+    BTN_PARTNERS,
     BTN_LEAD,
     BTN_ADMIN,
 })
@@ -38,7 +40,7 @@ def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
         [KeyboardButton(text=BTN_CALC), KeyboardButton(text=BTN_CONTOUR)],
         [KeyboardButton(text=BTN_BREAKEVEN), KeyboardButton(text=BTN_FOREIGN)],
         [KeyboardButton(text=BTN_DOCS), KeyboardButton(text=BTN_RATES)],
-        [KeyboardButton(text=BTN_LEAD)],
+        [KeyboardButton(text=BTN_PARTNERS), KeyboardButton(text=BTN_LEAD)],
     ]
     if is_admin:
         rows.append([KeyboardButton(text=BTN_ADMIN)])
@@ -48,6 +50,7 @@ def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
 def link_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
     toggle_label = "🔁 Пересчитать на УСН (б/в)" if tax_mode in ("osno22", "osno10", "art150") else "🔁 Пересчитать на ОСНО 22%"
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🤝 Расчёт через 5 экспорт-партнёров КНР", callback_data="ptr:open")],
         [InlineKeyboardButton(text=toggle_label, callback_data="lnk:toggle_tax")],
         [InlineKeyboardButton(text="✏️ Уточнить цену / кол-во / вес", callback_data="lnk:refine")],
         [InlineKeyboardButton(text="📄 Скачать КП + схему (.docx)", callback_data="lnk:docx")],
@@ -70,6 +73,7 @@ def webapp_inline_kb(webapp_url: str) -> InlineKeyboardMarkup:
 def logistics_profiles_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="✏️ Рассчитать свою партию", callback_data="logp:custom")],
+        [InlineKeyboardButton(text="🤝 Расчёт через 5 экспорт-партнёров КНР", callback_data="ptr:open")],
         [InlineKeyboardButton(text="📦 Малый 500 кг (электроника, 200k CNY)", callback_data="logp:small_500kg")],
         [InlineKeyboardButton(text="📊 Эталон LCL 1,5 т (500k CNY)", callback_data="logp:lcl_500k")],
         [InlineKeyboardButton(text="🚢 FCL 40'HQ 18 т (2,0 млн CNY)", callback_data="logp:fcl_40hq")],
@@ -80,6 +84,7 @@ def logistics_profiles_kb() -> InlineKeyboardMarkup:
 def logistics_custom_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
     toggle_label = "🔁 Пересчитать на УСН (б/в)" if tax_mode in ("osno22", "osno10", "art150") else "🔁 Пересчитать на ОСНО 22%"
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🤝 Сравнить 5 экспорт-партнёров КНР", callback_data="ptr:open")],
         [InlineKeyboardButton(text=toggle_label, callback_data="logc:toggle_tax")],
         [InlineKeyboardButton(text="✏️ Изменить параметры партии", callback_data="logc:edit")],
         [InlineKeyboardButton(text="📞 Оставить заявку на расчёт", callback_data="logc:lead")],
@@ -154,6 +159,7 @@ def china_bank_kb() -> InlineKeyboardMarkup:
 
 def quote_actions_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🤝 Расчёт через 5 экспорт-партнёров КНР", callback_data="ptr:open")],
         [
             InlineKeyboardButton(text="📄 Скачать КП (.docx)", callback_data="doc:kp"),
             InlineKeyboardButton(text="📋 Отчёт ст. 1008 (.docx)", callback_data="doc:report"),
