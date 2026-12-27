@@ -590,6 +590,7 @@ export interface UnitEconPrefill {
   cashPerUnit: number
   units: number
   taxMode: TaxMode
+  retailPrice?: number
   partnerId?: string
   partnerName?: string
   amount?: number

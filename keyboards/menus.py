@@ -10,6 +10,8 @@ from aiogram.types import (
 BTN_CALC = "🧮 Расчёт платежа (КП)"
 BTN_LOGISTICS = "🚢 Доставка и таможня"
 BTN_LINK = "🔗 Расчёт по ссылке"
+BTN_COMPARE = "🔎 Цены РФ и 1688"
+BTN_UNIT = "📊 Прибыль WB / Ozon"
 BTN_CONTOUR = "🧭 Подобрать маршрут"
 BTN_BREAKEVEN = "⚖️ 5% / 7% vs НДС 22%"
 BTN_FOREIGN = "⚠️ Агент-нерезидент (148/161)"
@@ -23,6 +25,8 @@ MAIN_MENU_BUTTONS: frozenset[str] = frozenset({
     BTN_CALC,
     BTN_LOGISTICS,
     BTN_LINK,
+    BTN_COMPARE,
+    BTN_UNIT,
     BTN_CONTOUR,
     BTN_BREAKEVEN,
     BTN_FOREIGN,
@@ -37,6 +41,7 @@ MAIN_MENU_BUTTONS: frozenset[str] = frozenset({
 def main_menu_kb(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text=BTN_LINK), KeyboardButton(text=BTN_LOGISTICS)],
+        [KeyboardButton(text=BTN_COMPARE), KeyboardButton(text=BTN_UNIT)],
         [KeyboardButton(text=BTN_CALC), KeyboardButton(text=BTN_CONTOUR)],
         [KeyboardButton(text=BTN_BREAKEVEN), KeyboardButton(text=BTN_FOREIGN)],
         [KeyboardButton(text=BTN_DOCS), KeyboardButton(text=BTN_RATES)],
@@ -52,6 +57,7 @@ def link_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🤝 Расчёт через 5 экспорт-партнёров КНР", callback_data="ptr:open")],
         [InlineKeyboardButton(text="📊 Прибыль на WB / Ozon (юнит-экономика)", callback_data="ue:open")],
+        [InlineKeyboardButton(text="🔎 Найти лучшую цену (РФ WB/Ozon и 1688)", callback_data="cmp:open")],
         [InlineKeyboardButton(text=toggle_label, callback_data="lnk:toggle_tax")],
         [InlineKeyboardButton(text="✏️ Уточнить цену / кол-во / вес", callback_data="lnk:refine")],
         [InlineKeyboardButton(text="📄 Скачать КП + схему (.docx)", callback_data="lnk:docx")],

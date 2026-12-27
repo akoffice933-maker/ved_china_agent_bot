@@ -113,7 +113,7 @@ export function UnitEconomicsCalculator({
     const cc = Math.max(1, Number((prefill.cashPerUnit || prefill.netCostPerUnit).toFixed(2)))
     setNetCost(nc)
     setCashCost(cc)
-    setRetailPrice(suggestRetail(nc))
+    setRetailPrice(prefill.retailPrice && prefill.retailPrice > 0 ? prefill.retailPrice : suggestRetail(nc))
     setUnits(Math.max(1, prefill.units))
     setTaxMode(prefill.taxMode || 'osno22')
   }, [prefill])

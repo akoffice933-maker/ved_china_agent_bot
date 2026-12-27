@@ -8,6 +8,7 @@ import {
   FileText,
   Github,
   Scale,
+  Search,
   Send,
   ShieldCheck,
   Ship,
@@ -23,17 +24,19 @@ import { Header } from './components/Header'
 import { LeadModal } from './components/LeadModal'
 import { LogisticsCalculator } from './components/LogisticsCalculator'
 import { PaymentCalculator } from './components/PaymentCalculator'
+import { PriceIntelligencePanel } from './components/PriceIntelligencePanel'
 import { UnitEconomicsCalculator } from './components/UnitEconomicsCalculator'
 import { FALLBACK_BOOTSTRAP, fetchBootstrap, getUtmParams } from './lib/api'
 import { hapticTap, initTelegramMiniApp, syncTelegramHeaderColor } from './lib/telegram'
 import type { TelegramEnv } from './lib/telegram'
 import type { BootstrapResponse, Currency, LeadContext, SignPrefill, SignRole, TaxMode, UnitEconPrefill } from './types'
 
-type TabId = 'payment' | 'logistics' | 'unit_econ' | 'breakeven' | 'contour' | 'contracts' | 'esign' | 'faq'
+type TabId = 'payment' | 'logistics' | 'compare' | 'unit_econ' | 'breakeven' | 'contour' | 'contracts' | 'esign' | 'faq'
 
 const TABS: Array<{ id: TabId; label: string; short: string; icon: typeof Calculator }> = [
   { id: 'payment', label: 'Расчёт платежа (КП)', short: 'Платёж', icon: Calculator },
   { id: 'logistics', label: '5 маршрутов + 5 партнёров', short: 'Доставка', icon: Ship },
+  { id: 'compare', label: 'Цены РФ & 1688', short: 'Цены', icon: Search },
   { id: 'unit_econ', label: 'WB / Ozon Прибыль', short: 'WB/Ozon', icon: TrendingUp },
   { id: 'breakeven', label: 'УСН 5%/7% vs 22%', short: 'УСН vs 22%', icon: Scale },
   { id: 'contour', label: 'Маршрут и ТН ВЭД', short: 'ТН ВЭД', icon: Compass },
@@ -86,6 +89,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (urlParams.tab === 'esign' || urlParams.envelope) return 'esign'
     if (urlParams.tab === 'logistics') return 'logistics'
+    if (urlParams.tab === 'compare') return 'compare'
     if (urlParams.tab === 'unit_econ') return 'unit_econ'
     if (urlParams.tab === 'contracts') return 'contracts'
     return 'payment'
@@ -255,6 +259,24 @@ export default function App() {
               }}
               onOpenUnitEcon={(prefill) => {
                 setUnitPrefill(prefill)
+                setActiveTab('unit_econ')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+            />
+          )}
+          {activeTab === 'compare' && (
+            <PriceIntelligencePanel
+              defaultQuery="вешалки пластиковые 10 шт"
+              units={unitPrefill?.units || 500}
+              onApplyRetailPrice={(price) => {
+                setUnitPrefill((prev) => ({
+                  netCostPerUnit: prev?.netCostPerUnit || 180,
+                  cashPerUnit: prev?.cashPerUnit || 210,
+                  units: prev?.units || 500,
+                  taxMode: prev?.taxMode || 'osno22',
+                  ...prev,
+                  retailPrice: price,
+                }))
                 setActiveTab('unit_econ')
                 window.scrollTo({ top: 0, behavior: 'smooth' })
               }}

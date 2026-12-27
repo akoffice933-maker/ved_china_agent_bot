@@ -20,7 +20,7 @@ from core.unit_economics import (
     suggest_default_retail_price,
 )
 from handlers.partners_flow import _build_esign_url, _extract_shipment_context
-from keyboards.menus import cancel_kb
+from keyboards.menus import BTN_UNIT, cancel_kb
 
 router = Router()
 
@@ -203,6 +203,7 @@ async def _send_unit_econ(
 
 
 @router.message(Command("unit"))
+@router.message(F.text == BTN_UNIT)
 async def cmd_unit(message: Message, state: FSMContext) -> None:
     await _send_unit_econ(message, state)
 
