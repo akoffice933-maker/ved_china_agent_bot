@@ -3,7 +3,9 @@ import type {
   BreakevenResponse,
   ContourResponse,
   ContractGenerateResponse,
+  FboPackingResponse,
   LogisticsResponse,
+  MarketplaceSkuInfo,
   PartnersQuoteResponse,
   QuoteResponse,
   SignEnvelope,
@@ -46,6 +48,19 @@ export function fetchPartnersQuote(params: Record<string, unknown>): Promise<Par
 
 export function fetchUnitEconomics(params: Record<string, unknown>): Promise<UnitEconResponse> {
   return postAction<UnitEconResponse>({ action: 'unit_economics', ...params })
+}
+
+export function fetchMarketplaceReadOnly(params: {
+  marketplace: 'ozon' | 'wb'
+  api_key: string
+  client_id?: string
+  limit?: number
+}): Promise<{ ok: boolean; marketplace: string; read_only: boolean; count: number; skus: MarketplaceSkuInfo[] }> {
+  return postAction({ action: 'mp_fetch_readonly', ...params })
+}
+
+export function fetchFboPackingList(params: Record<string, unknown>): Promise<FboPackingResponse> {
+  return postAction<FboPackingResponse>({ action: 'fbo_packing_list', ...params })
 }
 
 export function fetchBreakeven(params: Record<string, unknown>): Promise<BreakevenResponse> {

@@ -264,6 +264,8 @@ export default function App() {
             <UnitEconomicsCalculator
               dark={dark}
               prefill={unitPrefill}
+              mpCategories={bootstrap.mp_categories || []}
+              fboWarehouses={bootstrap.fbo_warehouses || []}
               onRequestLead={openLeadWithContext}
               onOpenEsign={(prefill) => {
                 setSignPrefill(prefill)

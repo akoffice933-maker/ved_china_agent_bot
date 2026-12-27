@@ -57,7 +57,18 @@ from core.esign import (  # noqa: E402
     generate_pep_code,
     sign_envelope_role,
 )
+from core.fbo_packing import (  # noqa: E402
+    FBO_WAREHOUSES,
+    FboPackingInput,
+    build_fbo_packing_xlsx,
+    calculate_fbo_packing,
+)
 from core.knowledge_base import FAQ_ITEMS, KNOWLEDGE_DATE, REGULATION_FACTS  # noqa: E402
+from core.marketplace_adapter import (  # noqa: E402
+    MP_CATEGORY_TARIFFS_2026,
+    MarketplaceAdapterError,
+    fetch_marketplace_readonly,
+)
 from core.partners import EXPORT_PARTNERS, calculate_partner_quotes  # noqa: E402
 from core.unit_economics import MP_PRESETS, compare_marketplaces  # noqa: E402
 from core.link_scheme import _estimate_freight_usd  # noqa: E402
@@ -205,6 +216,8 @@ def _build_bootstrap() -> dict[str, Any]:
         "agent_profile": DEFAULT_AGENT_PROFILE,
         "export_partners": EXPORT_PARTNERS,
         "mp_presets": MP_PRESETS,
+        "mp_categories": MP_CATEGORY_TARIFFS_2026,
+        "fbo_warehouses": list(FBO_WAREHOUSES.values()),
         "faq": faq_list,
     }
 
@@ -795,6 +808,58 @@ def _handle_unit_economics(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _handle_mp_fetch_readonly(body: dict[str, Any]) -> dict[str, Any]:
+    """Read-Only загрузка SKU и живых тарифов из Ozon / WB API (ключи НЕ сохраняются)."""
+    marketplace = str(body.get("marketplace") or "ozon").strip().lower()
+    api_key = str(body.get("api_key") or "").strip()
+    client_id = str(body.get("client_id") or "").strip()
+    limit = _clamp_int(body.get("limit"), 15, 1, 50)
+    try:
+        skus = fetch_marketplace_readonly(
+            marketplace=marketplace,
+            api_key=api_key,
+            client_id=client_id,
+            limit=limit,
+        )
+    except MarketplaceAdapterError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {
+        "ok": True,
+        "marketplace": marketplace,
+        "read_only": True,
+        "count": len(skus),
+        "skus": skus,
+    }
+
+
+def _handle_fbo_packing_list(body: dict[str, Any]) -> dict[str, Any]:
+    inp = FboPackingInput(
+        sku_title=str(body.get("sku_title") or "Товар из КНР (1688)")[:120],
+        vendor_code=str(body.get("vendor_code") or "SKU-CN-001")[:60],
+        barcode=str(body.get("barcode") or "4600000000017")[:40],
+        hs_code=str(body.get("hs_code") or "3924 90 000 9")[:30],
+        partner_name=str(body.get("partner_name") or "WhiteRoute (ООО «ВАЙТРОАД»)")[:120],
+        warehouse_id=str(body.get("warehouse_id") or "wb_koledino")[:40],
+        total_units=_clamp_int(body.get("total_units"), 1000, 1, 10_000_000),
+        units_per_box=_clamp_int(body.get("units_per_box"), 50, 1, 100_000),
+        box_length_cm=_clamp_float(body.get("box_length_cm"), 60.0, 5.0, 300.0),
+        box_width_cm=_clamp_float(body.get("box_width_cm"), 40.0, 5.0, 300.0),
+        box_height_cm=_clamp_float(body.get("box_height_cm"), 40.0, 5.0, 300.0),
+        box_gross_kg=_clamp_float(body.get("box_gross_kg"), 12.0, 0.5, 500.0),
+        requires_cz=bool(body.get("requires_cz", False)),
+        cn_labeling_rub_per_unit=_clamp_float(body.get("cn_labeling_rub_per_unit"), 6.0, 0.0, 200.0),
+    )
+    res = calculate_fbo_packing(inp)
+    include_xlsx = bool(body.get("include_xlsx", False))
+    out: dict[str, Any] = {"ok": True, "packing": res.to_dict()}
+    if include_xlsx:
+        fname, xbytes = build_fbo_packing_xlsx(inp, res)
+        out["filename"] = fname
+        out["size_bytes"] = len(xbytes)
+        out["xlsx_base64"] = base64.b64encode(xbytes).decode("ascii")
+    return out
+
+
 def _resolve_cors_origin(req_origin: str) -> str | None:
     if not req_origin:
         return None
@@ -881,6 +946,8 @@ class handler(BaseHTTPRequestHandler):
             "sign_download": _handle_sign_download,
             "partners_quote": _handle_partners_quote,
             "unit_economics": _handle_unit_economics,
+            "mp_fetch_readonly": _handle_mp_fetch_readonly,
+            "fbo_packing_list": _handle_fbo_packing_list,
         }
         fn = handlers_map.get(action)
         if not fn:

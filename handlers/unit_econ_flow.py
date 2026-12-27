@@ -8,9 +8,10 @@ from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from core.cbr_rates import fetch_cbr_rates
+from core.fbo_packing import FboPackingInput, build_fbo_packing_xlsx, calculate_fbo_packing
 from core.partners import PARTNERS_BY_ID, calculate_partner_quotes
 from core.unit_economics import (
     compare_marketplaces,
@@ -80,6 +81,7 @@ def _unit_econ_kb(
     )
     rows: list[list[InlineKeyboardButton]] = [
         [InlineKeyboardButton(text="✏️ Задать свою цену / % выкупа / комиссию", callback_data="ue:edit")],
+        [InlineKeyboardButton(text="📦 Упаковочный лист FBO для склада КНР (.xlsx)", callback_data="ue:fbo_xlsx")],
         [InlineKeyboardButton(text=tax_btn_label, callback_data=f"ue:tax:{next_tax}")],
         [InlineKeyboardButton(text="🤝 Сравнить 5 экспорт-партнёров КНР", callback_data="ptr:open")],
         [InlineKeyboardButton(text="✍️ Запустить поставку по ЭЦП (3 стороны)", web_app=WebAppInfo(url=esign_url))],
@@ -222,6 +224,37 @@ async def cb_toggle_unit_tax(cb: CallbackQuery, state: FSMContext) -> None:
     new_tax = cb.data.split(":", 2)[2]
     await cb.answer("Пересчитываю налоги 2026…")
     await _send_unit_econ(cb.message, state, overrides={"tax_mode": new_tax})
+
+
+@router.callback_query(F.data == "ue:fbo_xlsx")
+async def cb_unit_fbo_xlsx(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.answer("Формирую упаковочный лист FBO (.xlsx)…")
+    data = await state.get_data()
+    saved_ue = dict(data.get("last_unit_econ") or {})
+    u_ctx = await _resolve_unit_context(data, partner_id=saved_ue.get("partner_id"))
+    units = max(1, int(u_ctx["units"]))
+    per_box = min(units, 50)
+    inp = FboPackingInput(
+        sku_title=str(u_ctx["title"]),
+        partner_name=str(u_ctx["partner_name"]),
+        total_units=units,
+        units_per_box=per_box,
+        requires_cz=bool((data.get("last_partner_ctx") or {}).get("requires_cz", False)),
+    )
+    res = calculate_fbo_packing(inp)
+    fname, xbytes = build_fbo_packing_xlsx(inp, res)
+    await cb.message.answer_document(
+        BufferedInputFile(xbytes, filename=fname),
+        caption=(
+            f"📦 <b>Упаковочный лист FBO для склада КНР ({res.partner_name})</b>\n"
+            f"• Партия: {res.total_units:,} шт. → <b>{res.total_boxes} коробов</b> "
+            f"({res.total_volume_m3} м³ / {res.total_gross_kg:,.0f} кг)\n"
+            f"• Отгрузка: <b>{res.shipment_type}</b> ({res.warehouse_name})\n"
+            f"• Подготовка КНР + доставка FBO: <b>{res.fbo_total_cost_rub:,.0f} ₽</b> "
+            f"({res.fbo_cost_per_unit_rub:,.2f} ₽/шт.)"
+        ),
+        parse_mode="HTML",
+    )
 
 
 @router.callback_query(F.data == "ue:edit")

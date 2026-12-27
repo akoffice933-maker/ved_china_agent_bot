@@ -1,11 +1,26 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Award, FileSignature, Loader2, ShoppingBag, TrendingUp } from 'lucide-react'
+import {
+  ArrowRight,
+  Award,
+  Box,
+  Download,
+  FileSignature,
+  KeyRound,
+  Loader2,
+  Lock,
+  ShoppingBag,
+  TrendingUp,
+} from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { fetchUnitEconomics } from '../lib/api'
+import { fetchFboPackingList, fetchMarketplaceReadOnly, fetchUnitEconomics } from '../lib/api'
 import { fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
 import type {
+  FboPackingResult,
+  FboWarehouse,
   LeadContext,
+  MarketplaceSkuInfo,
+  MpCategoryTariff,
   SignPrefill,
   TaxMode,
   UnitEconPrefill,
@@ -15,6 +30,8 @@ import type {
 interface Props {
   dark: boolean
   prefill?: UnitEconPrefill | null
+  mpCategories?: MpCategoryTariff[]
+  fboWarehouses?: FboWarehouse[]
   onRequestLead: (ctx: LeadContext) => void
   onOpenEsign?: (prefill: SignPrefill) => void
 }
@@ -24,7 +41,31 @@ function suggestRetail(cost: number): number {
   return raw < 1000 ? Math.round(raw / 10) * 10 : Math.round(raw / 50) * 50
 }
 
-export function UnitEconomicsCalculator({ dark, prefill, onRequestLead, onOpenEsign }: Props) {
+function triggerXlsxDownload(b64: string, filename: string) {
+  const binary = window.atob(b64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  const blob = new Blob([bytes], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+export function UnitEconomicsCalculator({
+  dark,
+  prefill,
+  mpCategories = [],
+  fboWarehouses = [],
+  onRequestLead,
+  onOpenEsign,
+}: Props) {
   const [netCost, setNetCost] = useState<number>(prefill?.netCostPerUnit || 420)
   const [cashCost, setCashCost] = useState<number>(prefill?.cashPerUnit || 495)
   const [retailPrice, setRetailPrice] = useState<number>(suggestRetail(prefill?.netCostPerUnit || 420))
@@ -33,9 +74,33 @@ export function UnitEconomicsCalculator({ dark, prefill, onRequestLead, onOpenEs
   const [buyoutPct, setBuyoutPct] = useState<number>(85)
   const [drrPct, setDrrPct] = useState<number>(8)
   const [commOverride, setCommOverride] = useState<string>('')
+  const [selectedCat, setSelectedCat] = useState<string>('')
 
   const [data, setData] = useState<UnitEconResponse | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
+
+  // Read-Only Marketplace API Sync (ключи НИКОГДА не сохраняются)
+  const [showApiSync, setShowApiSync] = useState<boolean>(false)
+  const [apiMp, setApiMp] = useState<'ozon' | 'wb'>('ozon')
+  const [ozonClientId, setOzonClientId] = useState<string>('')
+  const [apiKey, setApiKey] = useState<string>('')
+  const [apiLoading, setApiLoading] = useState<boolean>(false)
+  const [apiError, setApiError] = useState<string>('')
+  const [liveSkus, setLiveSkus] = useState<MarketplaceSkuInfo[]>([])
+
+  // FBO Packing List for China Warehouse (.xlsx)
+  const [skuTitle, setSkuTitle] = useState<string>('Товар из КНР (1688)')
+  const [vendorCode, setVendorCode] = useState<string>('SKU-CN-001')
+  const [barcode, setBarcode] = useState<string>('4600000000017')
+  const [warehouseId, setWarehouseId] = useState<string>('wb_koledino')
+  const [unitsPerBox, setUnitsPerBox] = useState<number>(50)
+  const [boxL, setBoxL] = useState<number>(60)
+  const [boxW, setBoxW] = useState<number>(40)
+  const [boxH, setBoxH] = useState<number>(40)
+  const [boxKg, setBoxKg] = useState<number>(12)
+  const [requiresCz, setRequiresCz] = useState<boolean>(false)
+  const [fboResult, setFboResult] = useState<FboPackingResult | null>(null)
+  const [downloadingXlsx, setDownloadingXlsx] = useState<boolean>(false)
 
   useEffect(() => {
     if (!prefill) return
@@ -74,6 +139,105 @@ export function UnitEconomicsCalculator({ dark, prefill, onRequestLead, onOpenEs
     }
   }, [retailPrice, netCost, cashCost, units, taxMode, buyoutPct, drrPct, commOverride])
 
+  useEffect(() => {
+    let active = true
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetchFboPackingList({
+          sku_title: skuTitle,
+          vendor_code: vendorCode,
+          barcode,
+          partner_name: prefill?.partnerName || 'WhiteRoute (ООО «ВАЙТРОАД»)',
+          warehouse_id: warehouseId,
+          total_units: units,
+          units_per_box: unitsPerBox,
+          box_length_cm: boxL,
+          box_width_cm: boxW,
+          box_height_cm: boxH,
+          box_gross_kg: boxKg,
+          requires_cz: requiresCz,
+          include_xlsx: false,
+        })
+        if (active && res.ok) setFboResult(res.packing)
+      } catch {
+        // ignore transient error
+      }
+    }, 260)
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [skuTitle, vendorCode, barcode, warehouseId, units, unitsPerBox, boxL, boxW, boxH, boxKg, requiresCz, prefill])
+
+  const applyCategory = (catId: string) => {
+    setSelectedCat(catId)
+    const c = mpCategories.find((x) => x.id === catId)
+    if (!c) return
+    hapticTap('light')
+    setBuyoutPct(c.buyout_pct)
+    setDrrPct(c.drr_pct)
+    setCommOverride(String(c.wb_comm))
+    setRequiresCz(c.cz_required)
+  }
+
+  const handleFetchLiveSkus = async () => {
+    setApiError('')
+    setApiLoading(true)
+    try {
+      const res = await fetchMarketplaceReadOnly({
+        marketplace: apiMp,
+        api_key: apiKey,
+        client_id: ozonClientId,
+        limit: 12,
+      })
+      setLiveSkus(res.skus || [])
+      if (!res.skus?.length) {
+        setApiError('Кабинет ответил успешно, но активных SKU не найдено.')
+      }
+    } catch (e: unknown) {
+      setApiError(e instanceof Error ? e.message : 'Ошибка обращения к API маркетплейса')
+    } finally {
+      setApiLoading(false)
+    }
+  }
+
+  const applyLiveSku = (sku: MarketplaceSkuInfo) => {
+    hapticTap('medium')
+    if (sku.retail_price_rub > 0) setRetailPrice(sku.retail_price_rub)
+    if (sku.commission_fbo_pct) setCommOverride(String(sku.commission_fbo_pct))
+    if (sku.title) setSkuTitle(sku.title)
+    if (sku.vendor_code) setVendorCode(sku.vendor_code)
+    if (sku.barcode) setBarcode(sku.barcode)
+    setWarehouseId(sku.marketplace === 'ozon' ? 'ozon_khorugvino' : 'wb_koledino')
+  }
+
+  const handleDownloadFboXlsx = async () => {
+    hapticTap('medium')
+    setDownloadingXlsx(true)
+    try {
+      const res = await fetchFboPackingList({
+        sku_title: skuTitle,
+        vendor_code: vendorCode,
+        barcode,
+        partner_name: prefill?.partnerName || 'WhiteRoute (ООО «ВАЙТРОАД»)',
+        warehouse_id: warehouseId,
+        total_units: units,
+        units_per_box: unitsPerBox,
+        box_length_cm: boxL,
+        box_width_cm: boxW,
+        box_height_cm: boxH,
+        box_gross_kg: boxKg,
+        requires_cz: requiresCz,
+        include_xlsx: true,
+      })
+      if (res.ok && res.xlsx_base64 && res.filename) {
+        triggerXlsxDownload(res.xlsx_base64, res.filename)
+      }
+    } finally {
+      setDownloadingXlsx(false)
+    }
+  }
+
   const results = data?.results || []
   const best = results[0]
 
@@ -105,6 +269,118 @@ export function UnitEconomicsCalculator({ dark, prefill, onRequestLead, onOpenEs
           )}
         </div>
       )}
+
+      {/* Read-Only API Sync Bar (Wave 2) */}
+      <div className="card-surface rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <span className="text-xs font-bold text-slate-900 dark:text-white">
+              Тарифы WB / Ozon 2026: быстрая категория или Read-Only API кабинета
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowApiSync((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300 cursor-pointer"
+          >
+            <Lock className="h-3 w-3" />
+            {showApiSync ? 'Скрыть Read-Only API' : 'Подтянуть реальные SKU из Ozon / WB (Read-Only)'}
+          </button>
+        </div>
+
+        {mpCategories.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">Категория 2026:</span>
+            <select
+              value={selectedCat}
+              onChange={(e) => applyCategory(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <option value="">— Выберите категорию для автоподстановки комиссий и выкупа —</option>
+              {mpCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} (WB {c.wb_comm}% / Ozon {c.ozon_comm}% · выкуп {c.buyout_pct}%{c.cz_required ? ' · ЧЗ' : ''})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {showApiSync && (
+          <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-3 dark:border-blue-900/50 dark:bg-blue-950/20">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-900 dark:text-blue-300">
+              <span>
+                🔒 <b>Безопасный режим Read-Only:</b> токен используется только в памяти текущего запроса и <b>не сохраняется</b> в БД/логах.
+              </span>
+              <div className="flex gap-1.5">
+                {(['ozon', 'wb'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setApiMp(m)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                      apiMp === m
+                        ? 'bg-blue-600 text-white'
+                        : 'border border-blue-200 bg-white text-blue-800 dark:border-blue-800 dark:bg-slate-900 dark:text-blue-300'
+                    }`}
+                  >
+                    {m === 'ozon' ? 'Ozon Seller' : 'Wildberries'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {apiMp === 'ozon' && (
+                <input
+                  value={ozonClientId}
+                  onChange={(e) => setOzonClientId(e.target.value)}
+                  placeholder="Ozon Client-Id (число)"
+                  className="input-field text-xs"
+                />
+              )}
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={apiMp === 'ozon' ? 'Ozon Read-Only Api-Key' : 'WB Read-Only API токен (Контент/Тарифы)'}
+                className={`input-field text-xs ${apiMp === 'wb' ? 'sm:col-span-2' : ''}`}
+              />
+              <button
+                type="button"
+                disabled={apiLoading || !apiKey.trim()}
+                onClick={handleFetchLiveSkus}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+              >
+                {apiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                Загрузить SKU
+              </button>
+            </div>
+
+            {apiError && <div className="text-xs font-medium text-rose-600 dark:text-rose-400">{apiError}</div>}
+
+            {liveSkus.length > 0 && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {liveSkus.map((sku) => (
+                  <button
+                    key={`${sku.marketplace}-${sku.sku_id}`}
+                    type="button"
+                    onClick={() => applyLiveSku(sku)}
+                    className="rounded-xl border border-slate-200 bg-white p-2.5 text-left text-[11px] hover:border-blue-500 dark:border-slate-700 dark:bg-slate-900 cursor-pointer"
+                  >
+                    <div className="font-bold text-slate-900 dark:text-white truncate">{sku.title}</div>
+                    <div className="text-slate-500 dark:text-slate-400">
+                      Арт: {sku.vendor_code || sku.sku_id} · Комис: {sku.commission_fbo_pct ?? '—'}%
+                      {sku.retail_price_rub > 0 ? ` · ${fmtRub(sku.retail_price_rub)}` : ''}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Form */}
@@ -459,6 +735,137 @@ export function UnitEconomicsCalculator({ dark, prefill, onRequestLead, onOpenEs
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Wave 2: FBO Packing List & China Warehouse Specification (.xlsx) */}
+      <div className="card-surface rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+              <Box className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-400" />
+              Упаковочный лист FBO и ТЗ для склада партнёра в КНР (короба / паллеты / ЧЗ / .xlsx)
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Считает мастер-короба, европаллеты 120×80 см, стоимость стикеровки баркодов в Иу/Гуанчжоу и доставку до склада FBO.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={downloadingXlsx}
+            onClick={handleDownloadFboXlsx}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+          >
+            {downloadingXlsx ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+            Скачать FBO Packing List (.xlsx)
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">Склад FBO</label>
+            <select
+              value={warehouseId}
+              onChange={(e) => setWarehouseId(e.target.value)}
+              className="input-field text-xs"
+            >
+              {(fboWarehouses.length
+                ? fboWarehouses
+                : [
+                    { id: 'wb_koledino', name: 'WB Коледино (МО)' },
+                    { id: 'wb_elektrostal', name: 'WB Электросталь (МО)' },
+                    { id: 'wb_kazan', name: 'WB Казань' },
+                    { id: 'ozon_khorugvino', name: 'Ozon Хоругвино (МО)' },
+                    { id: 'ozon_pushkino', name: 'Ozon Пушкино (МО)' },
+                    { id: 'ozon_krasnodar', name: 'Ozon Краснодар' },
+                  ]
+              ).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">Артикул / Баркод МП</label>
+            <input
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+              placeholder="EAN-13 баркод"
+              className="input-field text-xs tabular-nums"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">Шт. в коробе / Вес короба (кг)</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="number"
+                min={1}
+                value={unitsPerBox}
+                onChange={(e) => setUnitsPerBox(Math.max(1, Number(e.target.value) || 1))}
+                className="input-field text-xs tabular-nums"
+              />
+              <input
+                type="number"
+                min={0.5}
+                step="0.5"
+                value={boxKg}
+                onChange={(e) => setBoxKg(Math.max(0.5, Number(e.target.value) || 1))}
+                className="input-field text-xs tabular-nums"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">Короб Д×Ш×В (см)</label>
+            <div className="grid grid-cols-3 gap-1">
+              <input type="number" min={5} value={boxL} onChange={(e) => setBoxL(Number(e.target.value) || 40)} className="input-field text-xs tabular-nums" />
+              <input type="number" min={5} value={boxW} onChange={(e) => setBoxW(Number(e.target.value) || 40)} className="input-field text-xs tabular-nums" />
+              <input type="number" min={5} value={boxH} onChange={(e) => setBoxH(Number(e.target.value) || 40)} className="input-field text-xs tabular-nums" />
+            </div>
+          </div>
+        </div>
+
+        <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={requiresCz}
+            onChange={(e) => setRequiresCz(e.target.checked)}
+            className="rounded border-slate-300 text-emerald-600"
+          />
+          Товар подлежит маркировке «Честный ЗНАК» (0,61 ₽/код с НДС 22% + оклейка DataMatrix на складе в КНР)
+        </label>
+
+        {fboResult && (
+          <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3.5 text-xs sm:grid-cols-5 tabular-nums dark:bg-slate-900/70">
+            <div>
+              <div className="text-[10px] text-slate-500">Коробов / Объём</div>
+              <div className="font-bold text-slate-900 dark:text-white">
+                {fboResult.total_boxes} кор. · {fboResult.total_volume_m3} м³
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500">Брутто / Паллеты</div>
+              <div className="font-bold text-slate-900 dark:text-white">
+                {fboResult.total_gross_kg} кг · {fboResult.pallets_required} пал.
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500">Отгрузка FBO</div>
+              <div className="font-bold text-slate-900 dark:text-white">{fboResult.shipment_type}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500">Стикеровка КНР + ЧЗ</div>
+              <div className="font-bold text-slate-900 dark:text-white">
+                {fmtRub(fboResult.cn_labeling_rub + fboResult.cz_codes_rub)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500">Итого FBO + КНР</div>
+              <div className="font-extrabold text-emerald-700 dark:text-emerald-400">
+                {fmtRub(fboResult.fbo_total_cost_rub)} ({fmtRub(fboResult.fbo_cost_per_unit_rub)}/шт.)
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

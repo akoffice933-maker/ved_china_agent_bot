@@ -177,6 +177,74 @@ export interface PartnersQuoteResponse {
   quotes: PartnerQuoteItem[]
 }
 
+export interface MpCategoryTariff {
+  id: string
+  name: string
+  wb_comm: number
+  ozon_comm: number
+  buyout_pct: number
+  drr_pct: number
+  cz_required: boolean
+}
+
+export interface FboWarehouse {
+  id: string
+  marketplace: string
+  name: string
+  delivery_per_pallet_rub: number
+  delivery_per_box_rub: number
+  pallet_wrap_rub: number
+  acceptance_per_unit_rub: number
+}
+
+export interface MarketplaceSkuInfo {
+  marketplace: string
+  sku_id: string
+  vendor_code: string
+  title: string
+  barcode: string
+  category_name: string
+  retail_price_rub: number
+  commission_fbo_pct: number | null
+  commission_fbs_pct: number | null
+  logistics_fbo_rub: number | null
+  logistics_fbs_rub: number | null
+}
+
+export interface FboPackingResult {
+  warehouse_id: string
+  warehouse_name: string
+  marketplace: string
+  partner_name: string
+  sku_title: string
+  vendor_code: string
+  barcode: string
+  hs_code: string
+  total_units: number
+  units_per_box: number
+  total_boxes: number
+  box_volume_m3: number
+  total_volume_m3: number
+  total_gross_kg: number
+  pallets_required: number
+  shipment_type: string
+  rf_fbo_delivery_rub: number
+  palletizing_rub: number
+  acceptance_rub: number
+  cz_codes_rub: number
+  cn_labeling_rub: number
+  fbo_total_cost_rub: number
+  fbo_cost_per_unit_rub: number
+}
+
+export interface FboPackingResponse {
+  ok: boolean
+  packing: FboPackingResult
+  filename?: string
+  size_bytes?: number
+  xlsx_base64?: string
+}
+
 export interface BootstrapResponse {
   ok: boolean
   knowledge_date: string
@@ -200,6 +268,8 @@ export interface BootstrapResponse {
   contracts?: ContractMeta[]
   agent_profile?: AgentProfile
   export_partners?: ExportPartner[]
+  mp_categories?: MpCategoryTariff[]
+  fbo_warehouses?: FboWarehouse[]
   faq: FaqItem[]
 }
 
