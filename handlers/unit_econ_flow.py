@@ -10,6 +10,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
+from core.card_drafts import CardDraftInput, build_card_drafts, build_card_drafts_xlsx
 from core.cbr_rates import fetch_cbr_rates
 from core.fbo_packing import FboPackingInput, build_fbo_packing_xlsx, calculate_fbo_packing
 from core.partners import PARTNERS_BY_ID, calculate_partner_quotes
@@ -81,7 +82,10 @@ def _unit_econ_kb(
     )
     rows: list[list[InlineKeyboardButton]] = [
         [InlineKeyboardButton(text="✏️ Задать свою цену / % выкупа / комиссию", callback_data="ue:edit")],
-        [InlineKeyboardButton(text="📦 Упаковочный лист FBO для склада КНР (.xlsx)", callback_data="ue:fbo_xlsx")],
+        [
+            InlineKeyboardButton(text="📦 Packing List FBO (.xlsx)", callback_data="ue:fbo_xlsx"),
+            InlineKeyboardButton(text="🏷 Черновик WB/Ozon (.xlsx)", callback_data="ue:card_xlsx"),
+        ],
         [InlineKeyboardButton(text=tax_btn_label, callback_data=f"ue:tax:{next_tax}")],
         [InlineKeyboardButton(text="🤝 Сравнить 5 экспорт-партнёров КНР", callback_data="ptr:open")],
         [InlineKeyboardButton(text="✍️ Запустить поставку по ЭЦП (3 стороны)", web_app=WebAppInfo(url=esign_url))],
@@ -252,6 +256,37 @@ async def cb_unit_fbo_xlsx(cb: CallbackQuery, state: FSMContext) -> None:
             f"• Отгрузка: <b>{res.shipment_type}</b> ({res.warehouse_name})\n"
             f"• Подготовка КНР + доставка FBO: <b>{res.fbo_total_cost_rub:,.0f} ₽</b> "
             f"({res.fbo_cost_per_unit_rub:,.2f} ₽/шт.)"
+        ),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data == "ue:card_xlsx")
+async def cb_unit_card_xlsx(cb: CallbackQuery, state: FSMContext) -> None:
+    await cb.answer("Собираю Dry-Run черновик карточек WB / Ozon (.xlsx)…")
+    data = await state.get_data()
+    saved_ue = dict(data.get("last_unit_econ") or {})
+    u_ctx = await _resolve_unit_context(data, partner_id=saved_ue.get("partner_id"))
+    retail_price = float(saved_ue.get("retail_price_rub") or _suggest_retail_price(float(u_ctx["net_cost"])))
+    tax_mode = str(saved_ue.get("tax_mode") or u_ctx.get("tax_mode") or "osno22")
+    draft = build_card_drafts(
+        CardDraftInput(
+            title=str(u_ctx["title"]),
+            retail_price_rub=retail_price,
+            tax_mode=tax_mode,
+            requires_cz=bool((data.get("last_partner_ctx") or {}).get("requires_cz", False)),
+        )
+    )
+    fname, xbytes = build_card_drafts_xlsx(draft)
+    warns = "\n".join(f"⚠️ {w}" for w in draft["warnings"][:3])
+    warn_block = f"\n\n{warns}" if warns else ""
+    await cb.message.answer_document(
+        BufferedInputFile(xbytes, filename=fname),
+        caption=(
+            f"🏷 <b>Dry-Run черновики карточек WB (v2) + Ozon (v3)</b>\n"
+            f"• EAN-13: <code>{draft['ean13']}</code> · ТН ВЭД: <code>{draft['tnved_code']}</code>\n"
+            f"• Налог: <b>{draft['vat_label']}</b> · Цена: <b>{retail_price:,.0f} ₽</b>"
+            f"{warn_block}"
         ),
         parse_mode="HTML",
     )

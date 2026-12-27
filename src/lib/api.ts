@@ -1,8 +1,11 @@
 import type {
   BootstrapResponse,
   BreakevenResponse,
+  CardDraftResponse,
   ContourResponse,
   ContractGenerateResponse,
+  CzCisInfo,
+  CzOrderSpec,
   FboPackingResponse,
   LogisticsResponse,
   MarketplaceSkuInfo,
@@ -61,6 +64,36 @@ export function fetchMarketplaceReadOnly(params: {
 
 export function fetchFboPackingList(params: Record<string, unknown>): Promise<FboPackingResponse> {
   return postAction<FboPackingResponse>({ action: 'fbo_packing_list', ...params })
+}
+
+export function fetchCzAuthKey(sandbox = false): Promise<{ ok: boolean; uuid: string; data: string; sandbox: boolean }> {
+  return postAction({ action: 'cz_auth_key', sandbox })
+}
+
+export function exchangeCzSignedChallenge(params: {
+  uuid: string
+  signed_data_b64: string
+  inn?: string
+  sandbox?: boolean
+}): Promise<{ ok: boolean; token: string; ttl_hours: number; persisted: boolean }> {
+  return postAction({ action: 'cz_auth_signin', ...params })
+}
+
+export function checkCzCisesInfo(params: {
+  token: string
+  cises: string[]
+  product_group?: string
+  sandbox?: boolean
+}): Promise<{ ok: boolean; count: number; items: CzCisInfo[] }> {
+  return postAction({ action: 'cz_cises_info', ...params })
+}
+
+export function fetchCzOrderSpec(params: Record<string, unknown>): Promise<{ ok: boolean; spec: CzOrderSpec }> {
+  return postAction({ action: 'cz_order_spec', ...params })
+}
+
+export function buildCardDraftsApi(params: Record<string, unknown>): Promise<CardDraftResponse> {
+  return postAction<CardDraftResponse>({ action: 'card_draft_build', ...params })
 }
 
 export function fetchBreakeven(params: Record<string, unknown>): Promise<BreakevenResponse> {

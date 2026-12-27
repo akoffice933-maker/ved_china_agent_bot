@@ -266,6 +266,7 @@ export default function App() {
               prefill={unitPrefill}
               mpCategories={bootstrap.mp_categories || []}
               fboWarehouses={bootstrap.fbo_warehouses || []}
+              czGroups={bootstrap.cz_groups || []}
               onRequestLead={openLeadWithContext}
               onOpenEsign={(prefill) => {
                 setSignPrefill(prefill)

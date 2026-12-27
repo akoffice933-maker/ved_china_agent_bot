@@ -57,6 +57,20 @@ from core.esign import (  # noqa: E402
     generate_pep_code,
     sign_envelope_role,
 )
+from core.card_drafts import (  # noqa: E402
+    CardDraftInput,
+    build_card_drafts,
+    build_card_drafts_xlsx,
+)
+from core.chestny_znak import (  # noqa: E402
+    CZ_PRODUCT_GROUPS_2026,
+    ChestnyZnakError,
+    CzImportOrderInput,
+    build_import_km_order_spec,
+    check_cises_status,
+    exchange_signed_challenge,
+    get_auth_challenge,
+)
 from core.fbo_packing import (  # noqa: E402
     FBO_WAREHOUSES,
     FboPackingInput,
@@ -218,6 +232,7 @@ def _build_bootstrap() -> dict[str, Any]:
         "mp_presets": MP_PRESETS,
         "mp_categories": MP_CATEGORY_TARIFFS_2026,
         "fbo_warehouses": list(FBO_WAREHOUSES.values()),
+        "cz_groups": CZ_PRODUCT_GROUPS_2026,
         "faq": faq_list,
     }
 
@@ -860,6 +875,90 @@ def _handle_fbo_packing_list(body: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _handle_cz_auth_key(body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        ch = get_auth_challenge(sandbox=bool(body.get("sandbox", False)))
+        return {"ok": True, **ch}
+    except ChestnyZnakError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def _handle_cz_auth_signin(body: dict[str, Any]) -> dict[str, Any]:
+    try:
+        res = exchange_signed_challenge(
+            uuid=str(body.get("uuid") or ""),
+            signed_data_b64=str(body.get("signed_data_b64") or ""),
+            inn=str(body.get("inn") or ""),
+            sandbox=bool(body.get("sandbox", False)),
+        )
+        return {"ok": True, **res}
+    except ChestnyZnakError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def _handle_cz_cises_info(body: dict[str, Any]) -> dict[str, Any]:
+    raw_cises = body.get("cises")
+    if isinstance(raw_cises, str):
+        cises = [line.strip() for line in raw_cises.splitlines() if line.strip()]
+    elif isinstance(raw_cises, list):
+        cises = [str(c).strip() for c in raw_cises if str(c).strip()]
+    else:
+        cises = []
+    try:
+        items = check_cises_status(
+            token=str(body.get("token") or ""),
+            cises=cises,
+            product_group=str(body.get("product_group") or ""),
+            sandbox=bool(body.get("sandbox", False)),
+        )
+        return {"ok": True, "count": len(items), "items": items}
+    except ChestnyZnakError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def _handle_cz_order_spec(body: dict[str, Any]) -> dict[str, Any]:
+    inp = CzImportOrderInput(
+        product_group=str(body.get("product_group") or "lp")[:30],
+        gtin=str(body.get("gtin") or "04600000000017")[:20],
+        quantity=_clamp_int(body.get("quantity"), 1000, 1, 1_000_000),
+        importer_inn=str(body.get("importer_inn") or "7700000000")[:15],
+        tnved_code=str(body.get("tnved_code") or "6109100000")[:20],
+        sku_title=str(body.get("sku_title") or "Товар из КНР (1688)")[:120],
+        partner_warehouse=str(body.get("partner_warehouse") or "WhiteRoute · Иу / Гуанчжоу (КНР)")[:120],
+        declaration_number=str(body.get("declaration_number") or "10013160/000000/0000000")[:40],
+    )
+    return {"ok": True, "spec": build_import_km_order_spec(inp)}
+
+
+def _handle_card_draft_build(body: dict[str, Any]) -> dict[str, Any]:
+    inp = CardDraftInput(
+        title=str(body.get("title") or "Товар из КНР для WB и Ozon")[:240],
+        brand=str(body.get("brand") or "Нет бренда")[:60],
+        vendor_code=str(body.get("vendor_code") or "SKU-CN-001")[:40],
+        barcode=str(body.get("barcode") or "4600000000017")[:20],
+        category_name=str(body.get("category_name") or "Дом, кухня и хранение")[:80],
+        tnved_code=str(body.get("tnved_code") or "3924900009")[:20],
+        retail_price_rub=_clamp_float(body.get("retail_price_rub"), 1290.0, 10.0, 10_000_000.0),
+        old_price_rub=_clamp_float(body.get("old_price_rub"), 0.0, 0.0, 20_000_000.0),
+        tax_mode=str(body.get("tax_mode") or "osno22")[:20],
+        length_cm=_clamp_float(body.get("length_cm"), 30.0, 1.0, 300.0),
+        width_cm=_clamp_float(body.get("width_cm"), 20.0, 1.0, 300.0),
+        height_cm=_clamp_float(body.get("height_cm"), 10.0, 1.0, 300.0),
+        weight_gross_g=_clamp_int(body.get("weight_gross_g"), 450, 10, 200_000),
+        description=str(body.get("description") or "")[:2000],
+        country_of_origin=str(body.get("country_of_origin") or "Китай")[:40],
+        requires_cz=bool(body.get("requires_cz", False)),
+    )
+    draft = build_card_drafts(inp)
+    out: dict[str, Any] = {"ok": True, "draft": draft}
+    if bool(body.get("include_xlsx", False)):
+        fname, xbytes = build_card_drafts_xlsx(draft)
+        out["filename"] = fname
+        out["size_bytes"] = len(xbytes)
+        out["xlsx_base64"] = base64.b64encode(xbytes).decode("ascii")
+    return out
+
+
 def _resolve_cors_origin(req_origin: str) -> str | None:
     if not req_origin:
         return None
@@ -948,6 +1047,11 @@ class handler(BaseHTTPRequestHandler):
             "unit_economics": _handle_unit_economics,
             "mp_fetch_readonly": _handle_mp_fetch_readonly,
             "fbo_packing_list": _handle_fbo_packing_list,
+            "cz_auth_key": _handle_cz_auth_key,
+            "cz_auth_signin": _handle_cz_auth_signin,
+            "cz_cises_info": _handle_cz_cises_info,
+            "cz_order_spec": _handle_cz_order_spec,
+            "card_draft_build": _handle_card_draft_build,
         }
         fn = handlers_map.get(action)
         if not fn:

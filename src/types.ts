@@ -245,6 +245,62 @@ export interface FboPackingResponse {
   xlsx_base64?: string
 }
 
+export interface CzProductGroup {
+  code: string
+  name: string
+  tnved_prefixes: string[]
+  mandatory_2026: boolean
+  fts_doc_type: string
+  note: string
+}
+
+export interface CzCisInfo {
+  cis: string
+  gtin: string
+  product_name: string
+  status: string
+  owner_inn: string
+  product_group: string
+  emission_type: string
+}
+
+export interface CzOrderSpec {
+  product_group: string
+  product_group_name: string
+  mandatory_2026: boolean
+  gtin: string
+  tnved_code: string
+  quantity: number
+  code_price_rub: number
+  emission_cost_rub: number
+  suz_order_payload: Record<string, unknown>
+  fts_introduce_payload: Record<string, unknown>
+  checklist: string[]
+  dry_run: boolean
+}
+
+export interface CardDraftResult {
+  dry_run: boolean
+  vendor_code: string
+  ean13: string
+  tnved_code: string
+  vat_label: string
+  requires_cz_detected: boolean
+  warnings: string[]
+  wb_title_len: number
+  ozon_title_len: number
+  ozon_v3_draft: Record<string, unknown>
+  wb_v2_draft: Record<string, unknown>
+}
+
+export interface CardDraftResponse {
+  ok: boolean
+  draft: CardDraftResult
+  filename?: string
+  size_bytes?: number
+  xlsx_base64?: string
+}
+
 export interface BootstrapResponse {
   ok: boolean
   knowledge_date: string
@@ -270,6 +326,7 @@ export interface BootstrapResponse {
   export_partners?: ExportPartner[]
   mp_categories?: MpCategoryTariff[]
   fbo_warehouses?: FboWarehouse[]
+  cz_groups?: CzProductGroup[]
   faq: FaqItem[]
 }
 

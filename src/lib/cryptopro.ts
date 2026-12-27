@@ -150,3 +150,50 @@ export async function signBase64DetachedCades(
   await store.Close()
   return signatureB64
 }
+
+/**
+ * Создаёт ПРИКРЕПЛЁННУЮ подпись CAdES-BES (attached Base64 без переводов строк) для UTF-8 строки.
+ * Используется для авторизации в True API «Честный ЗНАК» (`POST /auth/simpleSignIn`)
+ * напрямую с USB-токена УКЭП пользователя — без серверного КриптоПро.
+ */
+export async function signTextAttachedCades(
+  thumbprint: string,
+  plainText: string,
+): Promise<string> {
+  const check = await detectCryptoPro()
+  if (!check.available || !window.cadesplugin) {
+    throw new Error(check.reason || 'КриптоПро недоступен')
+  }
+  const utf8Bytes = new TextEncoder().encode(plainText)
+  let binary = ''
+  for (let i = 0; i < utf8Bytes.length; i++) binary += String.fromCharCode(utf8Bytes[i])
+  const contentBase64 = window.btoa(binary)
+
+  const cp = window.cadesplugin
+  const store = await cp.CreateObjectAsync('CAdESCOM.Store')
+  await store.Open(
+    cp.CAPICOM_CURRENT_USER_STORE,
+    cp.CAPICOM_MY_STORE,
+    cp.CAPICOM_STORE_OPEN_MAXIMUM_ALLOWED,
+  )
+  const certs = await store.Certificates
+  const found = await certs.Find(cp.CAPICOM_CERTIFICATE_FIND_SHA1_HASH, thumbprint)
+  const count: number = await found.Count
+  if (count < 1) {
+    await store.Close()
+    throw new Error(`Сертификат с отпечатком ${thumbprint} не найден`)
+  }
+  const cert = await found.Item(1)
+
+  const signer = await cp.CreateObjectAsync('CAdESCOM.CPSigner')
+  await signer.propset_Certificate(cert)
+  await signer.propset_Options(cp.CAPICOM_CERTIFICATE_INCLUDE_WHOLE_CHAIN)
+
+  const signedData = await cp.CreateObjectAsync('CAdESCOM.CadesSignedData')
+  await signedData.propset_ContentEncoding(cp.CADESCOM_BASE64_TO_BINARY)
+  await signedData.propset_Content(contentBase64)
+
+  const signatureB64: string = await signedData.SignCades(signer, cp.CADESCOM_CADES_BES, false)
+  await store.Close()
+  return signatureB64.replace(/\s+/g, '')
+}

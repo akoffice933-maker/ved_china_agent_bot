@@ -15,7 +15,9 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { fetchFboPackingList, fetchMarketplaceReadOnly, fetchUnitEconomics } from '../lib/api'
 import { fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
+import { Wave3CzAndCards } from './Wave3CzAndCards'
 import type {
+  CzProductGroup,
   FboPackingResult,
   FboWarehouse,
   LeadContext,
@@ -32,6 +34,7 @@ interface Props {
   prefill?: UnitEconPrefill | null
   mpCategories?: MpCategoryTariff[]
   fboWarehouses?: FboWarehouse[]
+  czGroups?: CzProductGroup[]
   onRequestLead: (ctx: LeadContext) => void
   onOpenEsign?: (prefill: SignPrefill) => void
 }
@@ -63,6 +66,7 @@ export function UnitEconomicsCalculator({
   prefill,
   mpCategories = [],
   fboWarehouses = [],
+  czGroups = [],
   onRequestLead,
   onOpenEsign,
 }: Props) {
@@ -867,6 +871,19 @@ export function UnitEconomicsCalculator({
           </div>
         )}
       </div>
+
+      {/* Wave 3: True API «Честный ЗНАК» (УКЭП в браузере) + Dry-Run черновики карточек WB / Ozon */}
+      <Wave3CzAndCards
+        czGroups={czGroups}
+        skuTitle={skuTitle}
+        vendorCode={vendorCode}
+        barcode={barcode}
+        units={units}
+        retailPrice={retailPrice}
+        taxMode={taxMode}
+        requiresCz={requiresCz}
+        partnerName={prefill?.partnerName || 'WhiteRoute (ООО «ВАЙТРОАД»)'}
+      />
     </div>
   )
 }
