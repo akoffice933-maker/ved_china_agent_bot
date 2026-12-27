@@ -80,12 +80,85 @@ export function PriceIntelligencePanel({ defaultQuery, units, onApplyRetailPrice
   const [s1688Report, setS1688Report] = useState<Sourcing1688Report | null>(null)
   const [copiedZh, setCopiedZh] = useState<boolean>(false)
 
+  const fetchWbDirectFromBrowser = async (query: string, limit = 15) => {
+    const endpoints = [
+      'https://u-search.wb.ru/exactmatch/ru/common/v18/search',
+      'https://search.wb.ru/exactmatch/ru/common/v13/search',
+      'https://search.wb.ru/exactmatch/ru/common/v9/search',
+      'https://search.wb.ru/exactmatch/ru/common/v5/search',
+    ]
+    for (const base of endpoints) {
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 4500)
+      try {
+        const qs = new URLSearchParams({
+          ab_testing: 'false',
+          appType: '1',
+          curr: 'rub',
+          dest: '-1257786',
+          lang: 'ru',
+          page: '1',
+          query,
+          resultset: 'catalog',
+          sort: 'popular',
+          spp: '30',
+        })
+        const resp = await fetch(`${base}?${qs.toString()}`, { signal: controller.signal })
+        window.clearTimeout(timer)
+        if (!resp.ok) continue
+        const data = (await resp.json()) as {
+          products?: Array<Record<string, unknown>>
+          data?: { products?: Array<Record<string, unknown>> }
+        }
+        const products = data.products || data.data?.products || []
+        if (!products.length) continue
+        const mapped = []
+        for (const p of products.slice(0, limit)) {
+          const id = String(p.id || '')
+          const name = String(p.name || '').trim()
+          const brand = String(p.brand || '').trim()
+          let priceRub = 0
+          let oldPriceRub = 0
+          const sizes = Array.isArray(p.sizes) ? (p.sizes as Array<Record<string, unknown>>) : []
+          if (sizes.length && sizes[0] && typeof sizes[0].price === 'object' && sizes[0].price) {
+            const po = sizes[0].price as Record<string, unknown>
+            priceRub = Number(po.product || po.total || po.basic || 0) / 100
+            oldPriceRub = Number(po.basic || 0) / 100
+          }
+          if (priceRub <= 0) {
+            priceRub = Number(p.salePriceU || p.priceU || 0) / 100
+            oldPriceRub = Number(p.priceU || 0) / 100
+          }
+          if (!id || !name || priceRub <= 0) continue
+          mapped.push({
+            marketplace: 'wb',
+            sku_id: id,
+            title: brand ? `${brand} · ${name}` : name,
+            price_rub: Math.round(priceRub * 100) / 100,
+            old_price_rub: Math.round(oldPriceRub * 100) / 100,
+            rating: Number(p.reviewRating || p.rating || 0),
+            reviews: Number(p.feedbacks || 0),
+            seller: String(p.supplier || brand || 'Wildberries'),
+            url: `https://www.wildberries.ru/catalog/${id}/detail.aspx`,
+          })
+        }
+        if (mapped.length) return mapped
+      } catch {
+        window.clearTimeout(timer)
+      }
+    }
+    return []
+  }
+
   const handleSearchRf = async () => {
     if (!rfQuery.trim()) return
     hapticTap('medium')
     setRfError('')
     setRfLoading(true)
     try {
+      // 1. Пробуем прямой CORS-запрос к Wildberries прямо с IP устройства пользователя (в РФ работает без прокси!)
+      const clientWbOffers = await fetchWbDirectFromBrowser(rfQuery.trim(), 15)
+
       const manualPayload = manualRf
         .filter((m) => Number(m.price_rub) > 0)
         .map((m) => ({
@@ -96,6 +169,7 @@ export function PriceIntelligencePanel({ defaultQuery, units, onApplyRetailPrice
       const res = await fetchRfPriceCompare({
         query: rfQuery.trim(),
         limit: 12,
+        client_offers: clientWbOffers.length ? clientWbOffers : undefined,
         manual_offers: manualPayload.length ? manualPayload : undefined,
       })
       if (res.ok) setRfReport(res.report)

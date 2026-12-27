@@ -967,11 +967,13 @@ def _handle_rf_price_compare(body: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": "Укажите название товара для сравнения цен в РФ."}
     limit_per_mp = _clamp_int(body.get("limit"), 12, 1, 25)
     manual_offers = body.get("manual_offers") if isinstance(body.get("manual_offers"), list) else None
+    client_offers = body.get("client_offers") if isinstance(body.get("client_offers"), list) else None
     report = asyncio.run(
         compare_rf_marketplaces(
             query,
             limit_per_mp=limit_per_mp,
             manual_offers=manual_offers,
+            client_offers=client_offers,
         )
     )
     return {"ok": True, "report": report}

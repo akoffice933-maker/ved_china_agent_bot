@@ -370,6 +370,110 @@ async def search_ym_api(
         return [], {"status": "error", "http_status": 0, "message": f"{type(exc).__name__}: {exc}"}
 
 
+def _shorten_ru_query(query: str) -> list[str]:
+    """Строит резервные укороченные запросы (без '10 шт', цифр, предлогов) для агрегаторов со строгим AND-поиском."""
+    words = [w for w in re.split(r"[\s,/+-]+", query.strip()) if w]
+    stop = {"шт", "штук", "уп", "упаковка", "набор", "комплект", "для", "на", "из", "в", "с", "по", "и"}
+    clean = [w for w in words if not w.isdigit() and w.lower() not in stop and len(w) > 1]
+    out: list[str] = []
+    if len(clean) >= 2:
+        cand2 = " ".join(clean[:2])
+        if cand2.lower() != query.strip().lower():
+            out.append(cand2)
+    if clean:
+        cand1 = clean[0]
+        if cand1.lower() != query.strip().lower() and cand1 not in out:
+            out.append(cand1)
+    return out
+
+
+async def search_price_ru(
+    query: str,
+    *,
+    limit: int = 12,
+    timeout: float = 7.0,
+) -> tuple[list[RfOffer], dict[str, Any]]:
+    """Агрегатор цен РФ Price.ru (POST /v4/search, Москва region_id=1) — работает напрямую без прокси."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "application/json",
+        "Referer": "https://price.ru/search/",
+    }
+    queries_to_try = [query.strip()] + _shorten_ru_query(query)
+    offers: list[RfOffer] = []
+    seen_ids: set[str] = set()
+    used_query = query.strip()
+
+    try:
+        async with httpx.AsyncClient(headers=headers, timeout=timeout, follow_redirects=True) as client:
+            for q_try in queries_to_try:
+                r = await client.post(
+                    "https://price.ru/v4/search",
+                    params={"region_id": 1, "page": 1, "per_page": min(24, max(8, limit))},
+                    json={"query": q_try},
+                )
+                if r.status_code != 200:
+                    continue
+                payload = r.json()
+                items = payload.get("items") or []
+                if not items:
+                    continue
+                used_query = q_try
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    oid = str(it.get("id") or "")
+                    if not oid or oid in seen_ids:
+                        continue
+                    title = str(it.get("title") or it.get("name") or "").strip()
+                    price_val = 0.0
+                    p_info = it.get("price_info")
+                    if isinstance(p_info, dict):
+                        price_val = _parse_rub_value(p_info.get("min") or p_info.get("avg"))
+                    if price_val <= 0:
+                        price_val = _parse_rub_value(it.get("price"))
+                    if not title or price_val <= 0:
+                        continue
+                    seen_ids.add(oid)
+                    slug = str(it.get("slug") or "").strip("/")
+                    click_url = str(it.get("click_url") or "").strip()
+                    if slug:
+                        item_url = f"https://price.ru/{slug}/"
+                    elif click_url.startswith("/"):
+                        item_url = f"https://price.ru{click_url}"
+                    else:
+                        item_url = f"https://price.ru/search/?query={quote(q_try)}"
+                    brand_name = ""
+                    if isinstance(it.get("brand"), dict):
+                        brand_name = str(it["brand"].get("name") or "")
+                    offers.append(
+                        RfOffer(
+                            marketplace="price_ru",
+                            sku_id=oid,
+                            title=title[:180],
+                            price_rub=round(price_val, 2),
+                            rating=round(float(it.get("rating") or 0) / 20.0, 1) if float(it.get("rating") or 0) > 5 else float(it.get("rating") or 0),
+                            reviews=int(it.get("offer_count") or 0),
+                            seller=brand_name or "Price.ru (магазины РФ)",
+                            url=item_url,
+                        )
+                    )
+                    if len(offers) >= limit:
+                        break
+                if len(offers) >= 3:
+                    break
+        if offers:
+            return offers, {
+                "status": "live",
+                "count": len(offers),
+                "http_status": 200,
+                "message": f"Price.ru (Москва, запрос «{used_query}»)",
+            }
+        return [], {"status": "empty", "count": 0, "http_status": 200, "message": "Price.ru: совпадений не найдено"}
+    except Exception as exc:
+        return [], {"status": "error", "http_status": 0, "message": f"Price.ru error: {exc}"}
+
+
 def _percentile(sorted_vals: list[float], p: float) -> float:
     if not sorted_vals:
         return 0.0
@@ -461,23 +565,56 @@ async def compare_rf_marketplaces(
     limit_per_mp: int = 12,
     proxy: str | None = None,
     ym_api_key: str | None = None,
+    client_offers: list[dict[str, Any]] | None = None,
     manual_offers: list[dict[str, Any]] | None = None,
     use_cache: bool = True,
 ) -> dict[str, Any]:
-    """Параллельно опрашивает WB + Ozon + ЯМ (или Patchright VPS) и возвращает статистику."""
+    """Параллельно опрашивает WB (включая прямой клиентский CORS с устройства РФ) + Price.ru + Ozon + ЯМ."""
     clean_query = " ".join(str(query or "").split()).strip()
     if not clean_query:
         raise ValueError("Укажите название товара или артикул для сравнения цен в РФ.")
 
     eff_proxy = (proxy or os.getenv("MARKET_PROXY", "")).strip() or None
     cache_key = hashlib.sha256(f"{clean_query.lower()}|{limit_per_mp}|{bool(eff_proxy)}".encode()).hexdigest()[:16]
-    if use_cache and not manual_offers and cache_key in _CACHE:
+    if use_cache and not manual_offers and not client_offers and cache_key in _CACHE:
         ts, cached = _CACHE[cache_key]
         if time.time() - ts < _CACHE_TTL_SEC:
             return {**cached, "cached": True}
 
     all_offers: list[RfOffer] = []
     diagnostics: dict[str, Any] = {}
+
+    # 0. Живые офферы, собранные напрямую с IP устройства пользователя в Mini App (WB CORS)
+    has_client_wb = False
+    for idx, c in enumerate(client_offers or []):
+        if not isinstance(c, dict):
+            continue
+        p = _parse_rub_value(c.get("price_rub"))
+        if p <= 0:
+            continue
+        mp_name = str(c.get("marketplace") or "wb").lower()
+        if mp_name == "wb":
+            has_client_wb = True
+        all_offers.append(
+            RfOffer(
+                marketplace=mp_name,
+                sku_id=str(c.get("sku_id") or f"client-{idx + 1}"),
+                title=str(c.get("title") or clean_query)[:180],
+                price_rub=round(p, 2),
+                old_price_rub=round(_parse_rub_value(c.get("old_price_rub")), 2),
+                rating=float(c.get("rating") or 0.0),
+                reviews=int(c.get("reviews") or 0),
+                seller=str(c.get("seller") or ""),
+                url=str(c.get("url") or ""),
+            )
+        )
+    if has_client_wb:
+        diagnostics["wb"] = {
+            "status": "live_client_browser",
+            "count": sum(1 for o in all_offers if o.marketplace == "wb"),
+            "http_status": 200,
+            "message": "Wildberries (прямой запрос с устройства пользователя)",
+        }
 
     # 1. Опциональный удалённый Patchright-воркер (если развёрнут scraper_service на RU VPS)
     scraper_url = os.getenv("SCRAPER_API_URL", "").strip().rstrip("/")
@@ -522,12 +659,17 @@ async def compare_rf_marketplaces(
 
     # 2. Прямые параллельные адаптеры (asyncio.gather — сбой одной площадки не ломает остальные)
     if not worker_used:
-        wb_task = search_wb_public(clean_query, proxy=eff_proxy, limit=limit_per_mp)
-        oz_task = search_ozon_public(clean_query, proxy=eff_proxy, limit=limit_per_mp)
-        ym_task = search_ym_api(clean_query, api_key=ym_api_key, limit=limit_per_mp)
-        results = await asyncio.gather(wb_task, oz_task, ym_task, return_exceptions=True)
+        tasks: list[tuple[str, Any]] = [
+            ("price_ru", search_price_ru(clean_query, limit=limit_per_mp)),
+        ]
+        if not has_client_wb:
+            tasks.append(("wb", search_wb_public(clean_query, proxy=eff_proxy, limit=limit_per_mp)))
+        tasks.append(("ozon", search_ozon_public(clean_query, proxy=eff_proxy, limit=limit_per_mp)))
+        tasks.append(("ym", search_ym_api(clean_query, api_key=ym_api_key, limit=limit_per_mp)))
 
-        for mp_key, res in zip(("wb", "ozon", "ym"), results):
+        results = await asyncio.gather(*(t for _, t in tasks), return_exceptions=True)
+
+        for (mp_key, _), res in zip(tasks, results):
             if isinstance(res, Exception):
                 diagnostics[mp_key] = {"status": "error", "message": str(res)}
             else:

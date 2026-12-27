@@ -99,6 +99,17 @@ export function buildCardDraftsApi(params: Record<string, unknown>): Promise<Car
 export function fetchRfPriceCompare(params: {
   query: string
   limit?: number
+  client_offers?: Array<{
+    marketplace: string
+    sku_id?: string
+    title?: string
+    price_rub: number
+    old_price_rub?: number
+    rating?: number
+    reviews?: number
+    seller?: string
+    url?: string
+  }>
   manual_offers?: Array<{ marketplace: string; title?: string; price_rub: number; url?: string }>
 }): Promise<{ ok: boolean; report: import('../types').RfCompareReport }> {
   return postAction({ action: 'rf_price_compare', ...params })

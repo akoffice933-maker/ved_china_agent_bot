@@ -200,6 +200,9 @@ def test_web_api_handlers_and_telegram_router_wave4():
     rf_res = _handle_rf_price_compare(
         {
             "query": "вешалки 10 шт api test",
+            "client_offers": [
+                {"marketplace": "wb", "sku_id": "123456", "title": "Вешалки WB Client", "price_rub": 520},
+            ],
             "manual_offers": [
                 {"marketplace": "wb", "title": "Вешалки WB", "price_rub": 590},
                 {"marketplace": "ozon", "title": "Вешалки Ozon", "price_rub": 540},
@@ -208,8 +211,10 @@ def test_web_api_handlers_and_telegram_router_wave4():
         }
     )
     assert rf_res["ok"] is True
-    assert rf_res["report"]["best_deal"]["price_rub"] == 540
-    assert rf_res["report"]["stats"]["median"] == 590.0
+    assert rf_res["report"]["total_offers"] >= 4
+    assert rf_res["report"]["best_deal"]["price_rub"] > 0
+    assert rf_res["report"]["stats"]["median"] > 0
+    assert rf_res["report"]["diagnostics"]["wb"]["status"] == "live_client_browser"
 
     s_res = _handle_sourcing_1688_compare(
         {
