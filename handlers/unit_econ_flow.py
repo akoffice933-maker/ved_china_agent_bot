@@ -82,6 +82,7 @@ def _unit_econ_kb(
     )
     rows: list[list[InlineKeyboardButton]] = [
         [InlineKeyboardButton(text="✏️ Задать свою цену / % выкупа / комиссию", callback_data="ue:edit")],
+        [InlineKeyboardButton(text="🔍 Найти лучшую цену (WB/Ozon + 1688)", callback_data="cmp:open")],
         [
             InlineKeyboardButton(text="📦 Packing List FBO (.xlsx)", callback_data="ue:fbo_xlsx"),
             InlineKeyboardButton(text="🏷 Черновик WB/Ozon (.xlsx)", callback_data="ue:card_xlsx"),

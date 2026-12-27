@@ -305,3 +305,23 @@ async def scrape_post(request: Request, body: ScrapeRequest) -> JSONResponse:
         wait_selector=body.wait_selector,
     )
     return JSONResponse(content=res)
+
+
+class RfCompareRequest(BaseModel):
+    query: str
+    limit: int = 12
+
+
+@app.post("/rf-compare")
+async def rf_compare_endpoint(request: Request, body: RfCompareRequest) -> JSONResponse:
+    """RU VPS воркер для обхода антибота WB/Ozon (собирает карточки через curl_cffi / Patchright)."""
+    _check_auth(request)
+    _check_rate_limit("rf-compare")
+    import sys
+    parent = str(Path(__file__).resolve().parent.parent)
+    if parent not in sys.path:
+        sys.path.insert(0, parent)
+    from core.price_compare_rf import compare_rf_marketplaces
+
+    report = await compare_rf_marketplaces(body.query, limit_per_mp=min(max(1, body.limit), 25), use_cache=False)
+    return JSONResponse(content=report)

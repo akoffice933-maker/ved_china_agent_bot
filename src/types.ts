@@ -301,6 +301,89 @@ export interface CardDraftResponse {
   xlsx_base64?: string
 }
 
+export interface RfOffer {
+  marketplace: 'wb' | 'ozon' | 'ym' | string
+  sku_id: string
+  title: string
+  price_rub: number
+  old_price_rub: number
+  rating: number
+  reviews: number
+  seller: string
+  url: string
+  is_outlier: boolean
+  outlier_reason: string
+}
+
+export interface RfPriceStats {
+  count: number
+  min: number
+  p25: number
+  median: number
+  p75: number
+  max: number
+  trimmed_median: number
+}
+
+export interface RfCompareReport {
+  query: string
+  total_offers: number
+  clean_offers: number
+  best_deal: RfOffer | null
+  stats: RfPriceStats
+  by_marketplace: Record<string, RfPriceStats>
+  recommended_retail_price_rub: number
+  search_links: { wb: string; ozon: string; ym: string }
+  offers: RfOffer[]
+  diagnostics: Record<string, { status: string; count?: number; http_status?: number; message?: string }>
+  cached?: boolean
+}
+
+export interface Supplier1688CandidateRow {
+  offer_id: string
+  title: string
+  supplier_name: string
+  url: string
+  image_url: string
+  list_price_cny: number
+  verified_quote_cny: number | null
+  normalized_price_cny: number
+  normalized_price_rub: number
+  price_source: string
+  moq: number
+  meets_moq: boolean
+  location: string
+  repurchase_rate_pct: number | null
+  has_fapiao_invoice: boolean | null
+  match_tier: 'exact' | 'equivalent' | 'excluded' | 'unverified'
+  match_reason: string
+  source: string
+  is_reference_offer: boolean
+}
+
+export interface Sourcing1688Report {
+  fingerprint: string
+  fingerprint_cached: boolean
+  title: string
+  base_qty: number
+  cny_rate: number
+  reference_price_cny: number
+  best_factory: Supplier1688CandidateRow | null
+  savings_per_unit_cny: number
+  savings_pct: number
+  savings_batch_rub: number
+  exact_count: number
+  equivalent_count: number
+  excluded_count: number
+  exact_candidates: Supplier1688CandidateRow[]
+  equivalent_candidates: Supplier1688CandidateRow[]
+  excluded_candidates: Supplier1688CandidateRow[]
+  warnings: string[]
+  negotiation_script: { zh: string; ru: string }
+  search_links_1688: { keyword_search: string; image_search_home: string }
+  diagnostics?: Record<string, { status: string; provider?: string; mode?: string; cost_usd?: number; message?: string }>
+}
+
 export interface BootstrapResponse {
   ok: boolean
   knowledge_date: string

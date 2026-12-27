@@ -84,6 +84,8 @@ from core.marketplace_adapter import (  # noqa: E402
     fetch_marketplace_readonly,
 )
 from core.partners import EXPORT_PARTNERS, calculate_partner_quotes  # noqa: E402
+from core.price_compare_rf import compare_rf_marketplaces  # noqa: E402
+from core.sourcing_1688_compare import compare_1688_sourcing  # noqa: E402
 from core.unit_economics import MP_PRESETS, compare_marketplaces  # noqa: E402
 from core.link_scheme import _estimate_freight_usd  # noqa: E402
 from core.logistics import (  # noqa: E402
@@ -959,6 +961,40 @@ def _handle_card_draft_build(body: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _handle_rf_price_compare(body: dict[str, Any]) -> dict[str, Any]:
+    query = str(body.get("query") or "").strip()[:160]
+    if not query:
+        return {"ok": False, "error": "Укажите название товара для сравнения цен в РФ."}
+    limit_per_mp = _clamp_int(body.get("limit"), 12, 1, 25)
+    manual_offers = body.get("manual_offers") if isinstance(body.get("manual_offers"), list) else None
+    report = asyncio.run(
+        compare_rf_marketplaces(
+            query,
+            limit_per_mp=limit_per_mp,
+            manual_offers=manual_offers,
+        )
+    )
+    return {"ok": True, "report": report}
+
+
+def _handle_sourcing_1688_compare(body: dict[str, Any]) -> dict[str, Any]:
+    rates = asyncio.run(fetch_cbr_rates())
+    extra = body.get("extra_candidates") if isinstance(body.get("extra_candidates"), list) else None
+    report = asyncio.run(
+        compare_1688_sourcing(
+            source_url=str(body.get("source_url") or "")[:500],
+            image_url=str(body.get("image_url") or "")[:500],
+            keyword=str(body.get("keyword") or "")[:160],
+            base_qty=_clamp_int(body.get("base_qty"), 500, 1, 10_000_000),
+            cny_rate=float(rates.rate_for("CNY")),
+            usd_rate=float(rates.rate_for("USD")),
+            dataxapi_key=str(body.get("dataxapi_key") or "").strip(),
+            extra_candidates=extra,
+        )
+    )
+    return {"ok": True, "report": report}
+
+
 def _resolve_cors_origin(req_origin: str) -> str | None:
     if not req_origin:
         return None
@@ -1052,6 +1088,8 @@ class handler(BaseHTTPRequestHandler):
             "cz_cises_info": _handle_cz_cises_info,
             "cz_order_spec": _handle_cz_order_spec,
             "card_draft_build": _handle_card_draft_build,
+            "rf_price_compare": _handle_rf_price_compare,
+            "sourcing_1688_compare": _handle_sourcing_1688_compare,
         }
         fn = handlers_map.get(action)
         if not fn:

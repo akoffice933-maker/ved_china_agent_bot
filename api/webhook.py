@@ -82,6 +82,7 @@ def _get_dispatcher() -> Any:
             link_flow,
             logistics_flow,
             partners_flow,
+            price_compare_flow,
             unit_econ_flow,
         )
 
@@ -106,6 +107,7 @@ def _get_dispatcher() -> Any:
         dp.include_router(docs_flow.router)
         dp.include_router(partners_flow.router)
         dp.include_router(unit_econ_flow.router)
+        dp.include_router(price_compare_flow.router)
         dp.include_router(agent_admin.router)
         dp.include_router(chat_handler.router)
 

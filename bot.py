@@ -24,6 +24,7 @@ from handlers import (
     link_flow,
     logistics_flow,
     partners_flow,
+    price_compare_flow,
     unit_econ_flow,
 )
 
@@ -42,6 +43,7 @@ async def on_startup(bot: Bot) -> None:
         BotCommand(command="logistics", description="Доставка и таможня (5 маршрутов 2026)"),
         BotCommand(command="partners", description="Шорт-лист 5 экспорт-партнёров КНР"),
         BotCommand(command="unit", description="Юнит-экономика WB / Ozon 2026"),
+        BotCommand(command="compare", description="Поиск лучшей цены (РФ WB/Ozon + 1688)"),
         BotCommand(command="contour", description="Подбор маршрута А / Б / В"),
         BotCommand(command="rates", description="Обновить курсы ЦБ РФ"),
         BotCommand(command="help", description="Справка и примеры запросов"),
@@ -85,6 +87,7 @@ async def main() -> None:
     dp.include_router(docs_flow.router)
     dp.include_router(partners_flow.router)
     dp.include_router(unit_econ_flow.router)
+    dp.include_router(price_compare_flow.router)
     dp.include_router(agent_admin.router)
     dp.include_router(chat_handler.router)
 

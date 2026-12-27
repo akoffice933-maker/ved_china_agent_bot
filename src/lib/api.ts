@@ -96,6 +96,25 @@ export function buildCardDraftsApi(params: Record<string, unknown>): Promise<Car
   return postAction<CardDraftResponse>({ action: 'card_draft_build', ...params })
 }
 
+export function fetchRfPriceCompare(params: {
+  query: string
+  limit?: number
+  manual_offers?: Array<{ marketplace: string; title?: string; price_rub: number; url?: string }>
+}): Promise<{ ok: boolean; report: import('../types').RfCompareReport }> {
+  return postAction({ action: 'rf_price_compare', ...params })
+}
+
+export function fetchSourcing1688Compare(params: {
+  source_url?: string
+  image_url?: string
+  keyword?: string
+  base_qty?: number
+  dataxapi_key?: string
+  extra_candidates?: Array<Record<string, unknown>>
+}): Promise<{ ok: boolean; report: import('../types').Sourcing1688Report }> {
+  return postAction({ action: 'sourcing_1688_compare', ...params })
+}
+
 export function fetchBreakeven(params: Record<string, unknown>): Promise<BreakevenResponse> {
   return postAction<BreakevenResponse>({ action: 'breakeven', ...params })
 }

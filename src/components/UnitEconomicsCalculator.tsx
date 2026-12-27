@@ -15,6 +15,7 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { fetchFboPackingList, fetchMarketplaceReadOnly, fetchUnitEconomics } from '../lib/api'
 import { fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
+import { PriceIntelligencePanel } from './PriceIntelligencePanel'
 import { Wave3CzAndCards } from './Wave3CzAndCards'
 import type {
   CzProductGroup,
@@ -871,6 +872,13 @@ export function UnitEconomicsCalculator({
           </div>
         )}
       </div>
+
+      {/* Wave 4: Поиск лучшей цены РФ (WB + Ozon + ЯМ) и фабрик 1688 (КНР) */}
+      <PriceIntelligencePanel
+        defaultQuery={skuTitle === 'Товар из КНР (1688)' ? 'вешалки пластиковые 10 шт' : skuTitle}
+        units={units}
+        onApplyRetailPrice={(price) => setRetailPrice(price)}
+      />
 
       {/* Wave 3: True API «Честный ЗНАК» (УКЭП в браузере) + Dry-Run черновики карточек WB / Ozon */}
       <Wave3CzAndCards
