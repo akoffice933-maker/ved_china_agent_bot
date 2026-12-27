@@ -96,7 +96,7 @@ export function ContourAndTnved() {
             >
               <option value="big4">ICBC / CCB / BOC / ABC (Big 4)</option>
               <option value="regional">Региональный банк КНР</option>
-              <option value="vtb">ВТБ Шанхай / спецбанк</option>
+              <option value="vtb">Счёт фабрики в ВТБ Шанхай (только материк, без HK)</option>
             </select>
           </div>
           <div>
