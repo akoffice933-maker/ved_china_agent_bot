@@ -24,6 +24,7 @@ from handlers import (
     link_flow,
     logistics_flow,
     partners_flow,
+    unit_econ_flow,
 )
 
 logging.basicConfig(
@@ -40,6 +41,7 @@ async def on_startup(bot: Bot) -> None:
         BotCommand(command="calc", description="Пошаговый расчёт партии и КП (.docx)"),
         BotCommand(command="logistics", description="Доставка и таможня (5 маршрутов 2026)"),
         BotCommand(command="partners", description="Шорт-лист 5 экспорт-партнёров КНР"),
+        BotCommand(command="unit", description="Юнит-экономика WB / Ozon 2026"),
         BotCommand(command="contour", description="Подбор маршрута А / Б / В"),
         BotCommand(command="rates", description="Обновить курсы ЦБ РФ"),
         BotCommand(command="help", description="Справка и примеры запросов"),
@@ -82,6 +84,7 @@ async def main() -> None:
     dp.include_router(breakeven_flow.router)
     dp.include_router(docs_flow.router)
     dp.include_router(partners_flow.router)
+    dp.include_router(unit_econ_flow.router)
     dp.include_router(agent_admin.router)
     dp.include_router(chat_handler.router)
 

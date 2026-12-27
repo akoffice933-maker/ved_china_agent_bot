@@ -1,16 +1,25 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Award, Building2, FileSignature, FileText, Loader2, Package, ShieldCheck, Ship } from 'lucide-react'
+import { ArrowRight, Award, Building2, FileSignature, FileText, Loader2, Package, ShieldCheck, Ship, TrendingUp } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { buildBotQuoteDeepLink, fetchLogistics, fetchPartnersQuote } from '../lib/api'
 import { fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
-import type { CargoProfile, Currency, LeadContext, LogisticsResponse, PartnerQuoteItem, SignPrefill } from '../types'
+import type {
+  CargoProfile,
+  Currency,
+  LeadContext,
+  LogisticsResponse,
+  PartnerQuoteItem,
+  SignPrefill,
+  UnitEconPrefill,
+} from '../types'
 
 interface LogisticsCalculatorProps {
   dark: boolean
   profiles: Record<string, CargoProfile>
   onRequestLead: (ctx: LeadContext) => void
   onPickPartnerForSign?: (prefill: SignPrefill) => void
+  onOpenUnitEcon?: (prefill: UnitEconPrefill) => void
 }
 
 export function LogisticsCalculator({
@@ -18,6 +27,7 @@ export function LogisticsCalculator({
   profiles,
   onRequestLead,
   onPickPartnerForSign,
+  onOpenUnitEcon,
 }: LogisticsCalculatorProps) {
   const [amount, setAmount] = useState<number>(500000)
   const [currency, setCurrency] = useState<Currency>('CNY')
@@ -466,7 +476,31 @@ export function LogisticsCalculator({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {onOpenUnitEcon && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticTap('light')
+                        onOpenUnitEcon({
+                          netCostPerUnit: pq.cost_per_unit_rub,
+                          cashPerUnit: pq.cash_out_rub / Math.max(1, units),
+                          units,
+                          taxMode,
+                          partnerId: pq.partner_id,
+                          partnerName: pq.name,
+                          amount,
+                          currency,
+                          dealAmountRub: pq.goods_rub,
+                          commissionRub: pq.vedboten_revshare_rub,
+                        })
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-purple-200 bg-purple-50/70 px-2.5 py-2 text-[11px] font-semibold text-purple-800 hover:bg-purple-100 dark:border-purple-900/60 dark:bg-purple-950/30 dark:text-purple-300 transition-colors cursor-pointer"
+                    >
+                      <TrendingUp className="h-3.5 w-3.5" />
+                      WB/Ozon
+                    </button>
+                  )}
                   {onPickPartnerForSign && (
                     <button
                       type="button"
@@ -482,7 +516,7 @@ export function LogisticsCalculator({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 transition-colors cursor-pointer"
                     >
                       <FileSignature className="h-3.5 w-3.5" />
-                      На ЭЦП (3 ст.)
+                      На ЭЦП
                     </button>
                   )}
                   <button

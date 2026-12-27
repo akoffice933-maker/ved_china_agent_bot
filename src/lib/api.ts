@@ -8,6 +8,7 @@ import type {
   QuoteResponse,
   SignEnvelope,
   TnvedResponse,
+  UnitEconResponse,
 } from '../types'
 
 const API_URL = '/api/web'
@@ -41,6 +42,10 @@ export function fetchLogistics(params: Record<string, unknown>): Promise<Logisti
 
 export function fetchPartnersQuote(params: Record<string, unknown>): Promise<PartnersQuoteResponse> {
   return postAction<PartnersQuoteResponse>({ action: 'partners_quote', ...params })
+}
+
+export function fetchUnitEconomics(params: Record<string, unknown>): Promise<UnitEconResponse> {
+  return postAction<UnitEconResponse>({ action: 'unit_economics', ...params })
 }
 
 export function fetchBreakeven(params: Record<string, unknown>): Promise<BreakevenResponse> {

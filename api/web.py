@@ -59,6 +59,7 @@ from core.esign import (  # noqa: E402
 )
 from core.knowledge_base import FAQ_ITEMS, KNOWLEDGE_DATE, REGULATION_FACTS  # noqa: E402
 from core.partners import EXPORT_PARTNERS, calculate_partner_quotes  # noqa: E402
+from core.unit_economics import MP_PRESETS, compare_marketplaces  # noqa: E402
 from core.link_scheme import _estimate_freight_usd  # noqa: E402
 from core.logistics import (  # noqa: E402
     CARGO_PROFILES,
@@ -203,6 +204,7 @@ def _build_bootstrap() -> dict[str, Any]:
         ],
         "agent_profile": DEFAULT_AGENT_PROFILE,
         "export_partners": EXPORT_PARTNERS,
+        "mp_presets": MP_PRESETS,
         "faq": faq_list,
     }
 
@@ -759,6 +761,40 @@ def _handle_partners_quote(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _handle_unit_economics(body: dict[str, Any]) -> dict[str, Any]:
+    retail_price = _clamp_float(body.get("retail_price_rub"), 1490.0, 10.0, 5_000_000.0)
+    net_cost = _clamp_float(body.get("net_landed_cost_per_unit_rub"), 450.0, 1.0, 5_000_000.0)
+    cash_cost = _clamp_float(body.get("cash_out_per_unit_rub"), net_cost, 1.0, 5_000_000.0)
+    units = _clamp_int(body.get("units"), 1000, 1, 100_000_000)
+    tax_mode = str(body.get("tax_mode") or "osno22")
+    if tax_mode not in _VALID_TAX_MODES:
+        tax_mode = "osno22"
+
+    buyout_raw = body.get("buyout_pct")
+    drr_raw = body.get("drr_pct")
+    comm_raw = body.get("commission_override_pct")
+
+    buyout_pct = _clamp_float(buyout_raw, 85.0, 15.0, 100.0) if buyout_raw not in (None, "") else None
+    drr_pct = _clamp_float(drr_raw, 8.0, 0.0, 60.0) if drr_raw not in (None, "") else None
+    comm_ov = _clamp_float(comm_raw, 19.5, 1.0, 60.0) if comm_raw not in (None, "") else None
+
+    results = compare_marketplaces(
+        retail_price_rub=retail_price,
+        net_landed_cost_per_unit_rub=net_cost,
+        cash_out_per_unit_rub=cash_cost,
+        units=units,
+        tax_mode=tax_mode,
+        buyout_pct=buyout_pct,
+        drr_pct=drr_pct,
+        commission_override_pct=comm_ov,
+    )
+    return {
+        "ok": True,
+        "recommended_preset": results[0].preset,
+        "results": [r.to_dict() for r in results],
+    }
+
+
 def _resolve_cors_origin(req_origin: str) -> str | None:
     if not req_origin:
         return None
@@ -844,6 +880,7 @@ class handler(BaseHTTPRequestHandler):
             "sign_list": _handle_sign_list,
             "sign_download": _handle_sign_download,
             "partners_quote": _handle_partners_quote,
+            "unit_economics": _handle_unit_economics,
         }
         fn = handlers_map.get(action)
         if not fn:

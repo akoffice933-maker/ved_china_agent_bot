@@ -51,6 +51,7 @@ def link_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup:
     toggle_label = "🔁 Пересчитать на УСН (б/в)" if tax_mode in ("osno22", "osno10", "art150") else "🔁 Пересчитать на ОСНО 22%"
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🤝 Расчёт через 5 экспорт-партнёров КНР", callback_data="ptr:open")],
+        [InlineKeyboardButton(text="📊 Прибыль на WB / Ozon (юнит-экономика)", callback_data="ue:open")],
         [InlineKeyboardButton(text=toggle_label, callback_data="lnk:toggle_tax")],
         [InlineKeyboardButton(text="✏️ Уточнить цену / кол-во / вес", callback_data="lnk:refine")],
         [InlineKeyboardButton(text="📄 Скачать КП + схему (.docx)", callback_data="lnk:docx")],
@@ -85,6 +86,7 @@ def logistics_custom_result_kb(tax_mode: str = "osno22") -> InlineKeyboardMarkup
     toggle_label = "🔁 Пересчитать на УСН (б/в)" if tax_mode in ("osno22", "osno10", "art150") else "🔁 Пересчитать на ОСНО 22%"
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🤝 Сравнить 5 экспорт-партнёров КНР", callback_data="ptr:open")],
+        [InlineKeyboardButton(text="📊 Прибыль на WB / Ozon (юнит-экономика)", callback_data="ue:open")],
         [InlineKeyboardButton(text=toggle_label, callback_data="logc:toggle_tax")],
         [InlineKeyboardButton(text="✏️ Изменить параметры партии", callback_data="logc:edit")],
         [InlineKeyboardButton(text="📞 Оставить заявку на расчёт", callback_data="logc:lead")],
@@ -172,6 +174,7 @@ def post_calc_cta_kb(include_custom_logistics: bool = False) -> InlineKeyboardMa
     """Универсальный блок CTA после аналитических расчётов — исключает тупики в воронке."""
     rows: list[list[InlineKeyboardButton]] = [
         [InlineKeyboardButton(text="🤝 Сравнить 5 экспорт-партнёров КНР", callback_data="ptr:open")],
+        [InlineKeyboardButton(text="📊 Прибыль на WB / Ozon (юнит-экономика)", callback_data="ue:open")],
     ]
     if include_custom_logistics:
         rows.append([InlineKeyboardButton(text="✏️ Рассчитать свою партию", callback_data="logp:custom")])

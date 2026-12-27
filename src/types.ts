@@ -333,3 +333,57 @@ export interface SignPrefill {
   currency?: Currency
   taxMode?: TaxMode
 }
+
+export interface UnitEconItem {
+  preset: 'wb_fbo' | 'wb_fbs' | 'ozon_fbo' | 'ozon_fbs'
+  marketplace: string
+  scheme: string
+  short: string
+  tax_mode: string
+  retail_price_rub: number
+  units: number
+  net_landed_cost_per_unit_rub: number
+  cash_out_per_unit_rub: number
+  defect_rub: number
+  commission_pct: number
+  commission_rub: number
+  buyout_pct: number
+  effective_logistics_rub: number
+  acquiring_rub: number
+  storage_rub: number
+  fulfillment_rub: number
+  ads_drr_rub: number
+  mp_total_costs_rub: number
+  output_vat_rub: number
+  mp_services_vat_credit_rub: number
+  vat_payable_on_sale_rub: number
+  income_tax_rub: number
+  total_taxes_rub: number
+  net_profit_per_unit_rub: number
+  net_profit_batch_rub: number
+  batch_revenue_rub: number
+  batch_investment_cash_rub: number
+  margin_pct: number
+  roi_pct: number
+  breakeven_price_rub: number
+  target_price_25pct_rub: number
+}
+
+export interface UnitEconResponse {
+  ok: boolean
+  recommended_preset: string
+  results: UnitEconItem[]
+}
+
+export interface UnitEconPrefill {
+  netCostPerUnit: number
+  cashPerUnit: number
+  units: number
+  taxMode: TaxMode
+  partnerId?: string
+  partnerName?: string
+  amount?: number
+  currency?: Currency
+  dealAmountRub?: number
+  commissionRub?: number
+}

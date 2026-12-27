@@ -110,6 +110,12 @@ def _partner_card_kb(
     return InlineKeyboardMarkup(inline_keyboard=[
         [
             InlineKeyboardButton(
+                text="📊 Прибыль на WB / Ozon (юнит-экономика)",
+                callback_data=f"ue:partner:{partner_id}",
+            )
+        ],
+        [
+            InlineKeyboardButton(
                 text=f"✍️ Подписать 3-сторонний договор ЭЦП ({p['short']})",
                 web_app=WebAppInfo(url=esign_url),
             )

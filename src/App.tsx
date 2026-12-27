@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Ship,
   Sparkles,
+  TrendingUp,
 } from 'lucide-react'
 import { BreakevenCalculator } from './components/BreakevenCalculator'
 import { ContourAndTnved } from './components/ContourAndTnved'
@@ -22,16 +23,18 @@ import { Header } from './components/Header'
 import { LeadModal } from './components/LeadModal'
 import { LogisticsCalculator } from './components/LogisticsCalculator'
 import { PaymentCalculator } from './components/PaymentCalculator'
+import { UnitEconomicsCalculator } from './components/UnitEconomicsCalculator'
 import { FALLBACK_BOOTSTRAP, fetchBootstrap, getUtmParams } from './lib/api'
 import { hapticTap, initTelegramMiniApp, syncTelegramHeaderColor } from './lib/telegram'
 import type { TelegramEnv } from './lib/telegram'
-import type { BootstrapResponse, Currency, LeadContext, SignPrefill, SignRole, TaxMode } from './types'
+import type { BootstrapResponse, Currency, LeadContext, SignPrefill, SignRole, TaxMode, UnitEconPrefill } from './types'
 
-type TabId = 'payment' | 'logistics' | 'breakeven' | 'contour' | 'contracts' | 'esign' | 'faq'
+type TabId = 'payment' | 'logistics' | 'unit_econ' | 'breakeven' | 'contour' | 'contracts' | 'esign' | 'faq'
 
 const TABS: Array<{ id: TabId; label: string; short: string; icon: typeof Calculator }> = [
   { id: 'payment', label: 'Расчёт платежа (КП)', short: 'Платёж', icon: Calculator },
-  { id: 'logistics', label: '5 маршрутов доставки', short: 'Доставка', icon: Ship },
+  { id: 'logistics', label: '5 маршрутов + 5 партнёров', short: 'Доставка', icon: Ship },
+  { id: 'unit_econ', label: 'WB / Ozon Прибыль', short: 'WB/Ozon', icon: TrendingUp },
   { id: 'breakeven', label: 'УСН 5%/7% vs 22%', short: 'УСН vs 22%', icon: Scale },
   { id: 'contour', label: 'Маршрут и ТН ВЭД', short: 'ТН ВЭД', icon: Compass },
   { id: 'contracts', label: 'Договоры 2026 (.docx)', short: 'Договоры', icon: FileText },
@@ -79,9 +82,11 @@ export default function App() {
       ? urlParams.taxMode
       : undefined) as TaxMode | undefined,
   }))
+  const [unitPrefill, setUnitPrefill] = useState<UnitEconPrefill | null>(null)
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (urlParams.tab === 'esign' || urlParams.envelope) return 'esign'
     if (urlParams.tab === 'logistics') return 'logistics'
+    if (urlParams.tab === 'unit_econ') return 'unit_econ'
     if (urlParams.tab === 'contracts') return 'contracts'
     return 'payment'
   })
@@ -244,6 +249,23 @@ export default function App() {
               profiles={bootstrap.cargo_profiles}
               onRequestLead={openLeadWithContext}
               onPickPartnerForSign={(prefill) => {
+                setSignPrefill(prefill)
+                setActiveTab('esign')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+              onOpenUnitEcon={(prefill) => {
+                setUnitPrefill(prefill)
+                setActiveTab('unit_econ')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
+            />
+          )}
+          {activeTab === 'unit_econ' && (
+            <UnitEconomicsCalculator
+              dark={dark}
+              prefill={unitPrefill}
+              onRequestLead={openLeadWithContext}
+              onOpenEsign={(prefill) => {
                 setSignPrefill(prefill)
                 setActiveTab('esign')
                 window.scrollTo({ top: 0, behavior: 'smooth' })
