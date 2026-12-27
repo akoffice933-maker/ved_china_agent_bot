@@ -128,6 +128,7 @@ async def _run_and_reply(
         tnved_db_path=settings.tnved_db_path,
     )
     await state.update_data(
+        last_calc_source="link",
         last_link_product=_serialize_product(scheme.product),
         last_link_overrides={
             "tax_mode": scheme.tax_mode,
@@ -139,6 +140,10 @@ async def _run_and_reply(
             "requires_cz": scheme.requires_cz,
             "is_radioelectronics": scheme.is_radioelectronics,
         },
+        last_quote_summary=f"Товар по ссылке: {scheme.product.title[:50]} ({scheme.qty} шт.)",
+        last_amount=round(scheme.unit_price * scheme.qty, 2),
+        last_currency=scheme.currency,
+        last_tax_mode=scheme.tax_mode,
     )
     effective_uid = user_id if user_id is not None else (message.from_user.id if message.from_user else 0)
     storage.log_calc(
@@ -398,8 +403,14 @@ async def handle_link_lead_contact(message: Message, state: FSMContext, storage:
     targets: list[int | str] = list(settings.admin_user_ids)
     if settings.admin_chat_id:
         targets.append(settings.admin_chat_id)
+    from keyboards.menus import admin_lead_alert_kb
     for target in targets:
         try:
-            await message.bot.send_message(target, admin_msg, parse_mode="HTML")
+            await message.bot.send_message(
+                target,
+                admin_msg,
+                parse_mode="HTML",
+                reply_markup=admin_lead_alert_kb(lead_id),
+            )
         except Exception as exc:
             logger.warning("Failed to notify admin %s about link lead #%s: %s", target, lead_id, exc)

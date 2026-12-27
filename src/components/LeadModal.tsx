@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, Loader2, Send, X } from 'lucide-react'
 import { submitLead } from '../lib/api'
 import { hapticSuccess } from '../lib/telegram'
@@ -25,6 +25,15 @@ export function LeadModal({ open, onClose, context, tgEnv, contactHandle }: Lead
   const [error, setError] = useState('')
   const [leadId, setLeadId] = useState<number | null>(null)
 
+  useEffect(() => {
+    if (!open) return
+    setComment(context?.summary || '')
+    setError('')
+    setLeadId(null)
+    if (!companyName && defaultName) setCompanyName(defaultName)
+    if (!contact && defaultContact) setContact(defaultContact)
+  }, [open, context, defaultName, defaultContact])
+
   if (!open) return null
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -44,6 +53,9 @@ export function LeadModal({ open, onClose, context, tgEnv, contactHandle }: Lead
         amount: context?.amount,
         currency: context?.currency || 'CNY',
         tax_mode: context?.tax_mode || 'osno22',
+        partner_name: context?.partner_name || '',
+        deal_amount_rub: context?.deal_amount_rub || 0,
+        commission_rub: context?.commission_rub || 0,
         telegram_init_data: tgEnv.initData || undefined,
       })
       hapticSuccess()

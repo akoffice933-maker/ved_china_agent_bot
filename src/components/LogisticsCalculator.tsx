@@ -4,13 +4,13 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { buildBotQuoteDeepLink, fetchLogistics, fetchPartnersQuote } from '../lib/api'
 import { fmtPct, fmtRub } from '../lib/format'
 import { hapticTap } from '../lib/telegram'
-import type { CargoProfile, Currency, LeadContext, LogisticsResponse, PartnerQuoteItem } from '../types'
+import type { CargoProfile, Currency, LeadContext, LogisticsResponse, PartnerQuoteItem, SignPrefill } from '../types'
 
 interface LogisticsCalculatorProps {
   dark: boolean
   profiles: Record<string, CargoProfile>
   onRequestLead: (ctx: LeadContext) => void
-  onPickPartnerForSign?: (partnerId: string) => void
+  onPickPartnerForSign?: (prefill: SignPrefill) => void
 }
 
 export function LogisticsCalculator({
@@ -472,7 +472,12 @@ export function LogisticsCalculator({
                       type="button"
                       onClick={() => {
                         hapticTap('medium')
-                        onPickPartnerForSign(pq.partner_id)
+                        onPickPartnerForSign({
+                          partnerId: pq.partner_id,
+                          amount,
+                          currency,
+                          taxMode,
+                        })
                       }}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 transition-colors cursor-pointer"
                     >
@@ -488,6 +493,9 @@ export function LogisticsCalculator({
                         amount,
                         currency,
                         tax_mode: taxMode,
+                        partner_name: pq.name,
+                        deal_amount_rub: pq.goods_rub,
+                        commission_rub: pq.vedboten_revshare_rub,
                         summary: `Экспорт-партнёр КНР: ${pq.name} (${pq.fts_license}) · ${amount} ${currency}, ${weightKg} кг, ${volumeM3} м³ · Чистая ${fmtRub(pq.net_landed_cost_rub)}`,
                       })
                     }}

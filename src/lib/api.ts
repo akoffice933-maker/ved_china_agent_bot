@@ -59,8 +59,14 @@ export function generateContract(params: Record<string, unknown>): Promise<Contr
   return postAction<ContractGenerateResponse>({ action: 'contract', ...params })
 }
 
-export function createSignEnvelope(params: Record<string, unknown>): Promise<{ ok: boolean; envelope: SignEnvelope }> {
-  return postAction<{ ok: boolean; envelope: SignEnvelope }>({ action: 'sign_create', ...params })
+export function createSignEnvelope(params: Record<string, unknown>): Promise<{ ok: boolean; envelope: SignEnvelope; lead_id?: number }> {
+  const utm = getUtmParams()
+  return postAction<{ ok: boolean; envelope: SignEnvelope; lead_id?: number }>({
+    action: 'sign_create',
+    utm_source: utm.utm_source,
+    utm_campaign: utm.utm_campaign,
+    ...params,
+  })
 }
 
 export function getSignEnvelope(envelopeId: string, role?: string): Promise<{ ok: boolean; envelope: SignEnvelope }> {

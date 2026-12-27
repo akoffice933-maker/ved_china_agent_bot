@@ -183,6 +183,7 @@ async def _reply_custom_logistics(
     tax_label = "ОСНО 22% (с вычетом)" if agent_osno else "УСН (без вычета ввозного НДС)"
 
     await state.update_data(
+        last_calc_source="logistics",
         last_custom_logistics=params,
         last_quote_summary=f"Своя партия: {amount:,.0f} {cur}, {weight_kg:g} кг, {volume_m3:g} м³, пошлина {duty_pct:g}%",
         last_amount=amount,
@@ -309,7 +310,7 @@ async def cb_custom_logistics_lead(cb: CallbackQuery, state: FSMContext) -> None
 
 
 @router.callback_query(F.data.startswith("logp:"))
-async def handle_logistics_profile(cb: CallbackQuery) -> None:
+async def handle_logistics_profile(cb: CallbackQuery, state: FSMContext) -> None:
     key = cb.data.split(":", 1)[1]
     await cb.answer()
 
@@ -351,4 +352,23 @@ async def handle_logistics_profile(cb: CallbackQuery) -> None:
     if prof["is_radioelectronics"]:
         lines.append("\n⚠️ <i>Радиоэлектроника: по ПП РФ № 1638 применён фикс. сбор 73 860 ₽!</i>")
     lines.append("\n<i>Авто ЕАЭС (KZ/KG) включает брокер KZ/KG + ДОПП СПОТ (+15 дн. заморозки ОП 22%).</i>")
-    await cb.message.answer("\n".join(lines), parse_mode="HTML")
+    await state.update_data(
+        last_calc_source="logistics",
+        last_custom_logistics={
+            "amount": float(prof["amount_cny"]),
+            "currency": "CNY",
+            "weight_kg": float(prof["weight_kg"]),
+            "volume_m3": float(prof["volume_m3"]),
+            "units": int(prof["units"]),
+            "duty_pct": float(prof["duty_pct"]),
+            "tax_mode": "osno22",
+            "is_radioelectronics": bool(prof["is_radioelectronics"]),
+            "requires_cz": bool(prof["requires_cz"]),
+        },
+        last_quote_summary=f"{prof['short']}: {prof['amount_cny']:,.0f} CNY, {prof['weight_kg']:g} кг",
+        last_amount=float(prof["amount_cny"]),
+        last_currency="CNY",
+        last_tax_mode="osno22",
+    )
+    from keyboards.menus import post_calc_cta_kb
+    await cb.message.answer("\n".join(lines), parse_mode="HTML", reply_markup=post_calc_cta_kb(include_custom_logistics=True))

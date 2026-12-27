@@ -112,6 +112,7 @@ async def be_costs(message: Message, state: FSMContext, storage: Storage) -> Non
         "recommended": be.recommended_rate,
     })
 
+    from keyboards.menus import post_calc_cta_kb
     await message.answer(
         f"⚖️ <b>Результат анализа УСН 5% / 7% vs 22%</b>\n\n"
         f"Выручка P: <code>{fmt_rub(be.revenue_gross_rub)}</code>\n"
@@ -126,6 +127,7 @@ async def be_costs(message: Message, state: FSMContext, storage: Storage) -> Non
         f"• При 22%: <code>{fmt_rub(be.profit_on_22_rub)}</code>\n\n"
         f"🏆 <b>Рекомендация:</b> <u>{be.recommended_rate}</u>\n{be.rationale}",
         parse_mode="HTML",
+        reply_markup=post_calc_cta_kb(),
     )
 
 
@@ -151,6 +153,7 @@ async def foreign_calc(message: Message, state: FSMContext) -> None:
         return
     await state.set_state(None)
     r = calculate_foreign_agent_vat_risk(val)
+    from keyboards.menus import post_calc_cta_kb
     await message.answer(
         f"⚠️ <b>Расчёт налоговых рисков для вознаграждения {fmt_rub(r['fee_rub'])}</b>\n\n"
         f"• При <b>«чистом» платёжном поручении</b> (без консалтинга/IT): НДС = <b>0 ₽</b>\n"
@@ -161,4 +164,5 @@ async def foreign_calc(message: Message, state: FSMContext) -> None:
         f"<i>Рекомендация: в предмете договора фиксировать исключительно «организацию расчётов по поручению "
         f"Принципала» и хранить отчёт агента (ст. 1008 ГК РФ) + авизо.</i>",
         parse_mode="HTML",
+        reply_markup=post_calc_cta_kb(),
     )

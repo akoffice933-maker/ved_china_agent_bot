@@ -182,3 +182,83 @@ def test_keyboards_and_web_api_expose_partners():
     )
     assert resp["ok"] is True
     assert len(resp["quotes"]) == 5
+
+
+def test_funnel_integrity_latest_calc_source_deeplink_and_lead_enrichment(tmp_path):
+    from core.storage import Storage
+    from handlers.partners_flow import _build_esign_url
+    from keyboards.menus import admin_lead_alert_kb, post_calc_cta_kb
+
+    fake_rates = SimpleNamespace(
+        cny=12.2364,
+        usd=81.9040,
+        eur=89.0,
+        rate_for=lambda cur: {"CNY": 12.2364, "USD": 81.9040, "EUR": 89.0, "RUB": 1.0}[cur],
+    )
+
+    # Если пользователь сначала посчитал ссылку (10 000 CNY), а затем свою логистику (500 000 CNY),
+    # last_calc_source="logistics" обязан выбрать логистику, а не устаревшую ссылку!
+    ctx = _extract_shipment_context(
+        {
+            "last_calc_source": "logistics",
+            "last_link_product": {"title": "Старый товар 1688"},
+            "last_link_overrides": {"currency": "CNY", "unit_price": 10.0, "qty": 1000, "tax_mode": "osno22"},
+            "last_custom_logistics": {
+                "amount": 500_000,
+                "currency": "CNY",
+                "weight_kg": 2000,
+                "volume_m3": 10.0,
+                "units": 2000,
+                "duty_pct": 10.0,
+                "tax_mode": "usn_exempt",
+            },
+        },
+        fake_rates,
+    )
+    assert ctx["amount_cny"] == 500_000.0
+    assert ctx["tax_mode"] == "usn_exempt"
+
+    # Deep-link в 3-ст. ЭЦП сохраняет партнёра, сумму, режим НДС и UTM
+    url = _build_esign_url(
+        partner_id="whiteroute",
+        amount_cny=500_000,
+        tax_mode="usn_exempt",
+        utm_source="tg_partner",
+        utm_campaign="q1_2026",
+    )
+    assert "tab=esign" in url
+    assert "partner=whiteroute" in url
+    assert "amount=500000" in url
+    assert "tax_mode=usn_exempt" in url
+    assert "utm_source=tg_partner" in url
+
+    # Дополнение лида телефоном и ИНН обновляет существующую запись, не создавая дубль
+    st = Storage(str(tmp_path / "funnel.db"))
+    lid = st.add_lead(
+        tg_user_id=777,
+        tg_username="buyer",
+        contact="@buyer",
+        company_name="Партия 1688",
+        amount=100_000,
+        currency="CNY",
+        tax_mode="osno22",
+        channel="export_partner:whiteroute",
+        comment="test",
+        partner_name="WhiteRoute (ООО «ВАЙТРОАД»)",
+        deal_amount_rub=1_223_640.0,
+        commission_rub=6_118.2,
+    )
+    assert st.update_lead_details(lid, contact="+7 999 000-11-22", client_inn="7701234567") is True
+    lead = st.get_lead(lid)
+    assert lead is not None
+    assert lead["contact"] == "+7 999 000-11-22"
+    assert lead["client_inn"] == "7701234567"
+    assert lead["partner_name"] == "WhiteRoute (ООО «ВАЙТРОАД»)"
+    assert float(lead["commission_rub"]) == 6_118.2
+
+    # CTA и админ-кнопки без тупиков
+    cta_cbs = [b.callback_data for row in post_calc_cta_kb(True).inline_keyboard for b in row]
+    assert {"ptr:open", "logp:custom", "lead:from_quote"}.issubset(set(cta_cbs))
+    adm_cbs = [b.callback_data for row in admin_lead_alert_kb(lid).inline_keyboard for b in row]
+    assert f"adm:lead:{lid}" in adm_cbs and f"adm:card:{lid}" in adm_cbs
+

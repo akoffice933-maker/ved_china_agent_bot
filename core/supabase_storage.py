@@ -154,6 +154,34 @@ class SupabaseStorage:
             rows = r.json()
             return bool(isinstance(rows, list) and rows)
 
+    def update_lead_details(
+        self,
+        lead_id: int,
+        *,
+        contact: str | None = None,
+        company_name: str | None = None,
+        client_inn: str | None = None,
+    ) -> bool:
+        patch: dict[str, Any] = {}
+        if contact is not None and contact.strip():
+            patch["contact"] = contact.strip()[:160]
+        if company_name is not None and company_name.strip():
+            patch["company_name"] = company_name.strip()[:160]
+        if client_inn is not None and client_inn.strip():
+            patch["client_inn"] = client_inn.strip()[:12]
+        if not patch:
+            return False
+        with self._client() as cli:
+            r = cli.patch(
+                f"{self.rest_url}/leads",
+                headers=self._headers(prefer="return=representation"),
+                params={"id": f"eq.{int(lead_id)}"},
+                json=patch,
+            )
+            r.raise_for_status()
+            rows = r.json()
+            return bool(isinstance(rows, list) and rows)
+
     def update_lead_partner(
         self,
         lead_id: int,

@@ -201,6 +201,7 @@ async def _finish_calc(target_msg: Message, user_id: int, state: FSMContext, dut
     # Сохраняем последний расчёт для мгновенной генерации .docx или заявки
     await state.set_state(None)
     await state.update_data(
+        last_calc_source="quote",
         last_quote_input=inp.__dict__,
         last_quote_summary=f"{amount:,.0f} {cur}, {TAX_META[tax_mode]['label']}, пошлина {duty}%",
         last_tax_mode=tax_mode,
@@ -331,10 +332,12 @@ async def cnt_amount(message: Message, state: FSMContext) -> None:
 
     actions = "\n".join(f"• {a}" for a in rec.action_items)
     warns = ("\n\n<b>⚠️ Риски и предупреждения:</b>\n" + "\n".join(f"• {w}" for w in rec.warnings)) if rec.warnings else ""
+    from keyboards.menus import post_calc_cta_kb
     await message.answer(
         f"🧭 <b>{rec.title}</b>\n"
         f"Уровень риска: <b>{rec.risk_level}</b>\n\n"
         f"{rec.summary}\n\n"
         f"<b>Рекомендуемые шаги:</b>\n{actions}{warns}",
         parse_mode="HTML",
+        reply_markup=post_calc_cta_kb(),
     )

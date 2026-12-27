@@ -484,6 +484,9 @@ def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
     tax_mode = str(body.get("tax_mode") or "osno22")[:24]
     amount_raw = body.get("amount")
     amount: float | None = _clamp_float(amount_raw, 0.0, 0.0, 1_000_000_000.0) if amount_raw else None
+    partner_name = str(body.get("partner_name") or "").strip()[:120]
+    deal_amount_rub = _clamp_float(body.get("deal_amount_rub"), 0.0, 0.0, 100_000_000_000.0)
+    commission_rub = _clamp_float(body.get("commission_rub"), 0.0, 0.0, 10_000_000_000.0)
 
     # Криптографическая проверка Telegram Mini App initData (если отправлено из @Vedboten_bot)
     tg_user_id = 0
@@ -515,17 +518,28 @@ def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
         utm_source=utm_source,
         utm_campaign=utm_campaign,
         client_inn=client_inn,
+        partner_name=partner_name,
+        deal_amount_rub=deal_amount_rub,
+        commission_rub=commission_rub,
     )
 
-    # Уведомление админу в Telegram (best-effort, строго с HTML-экранированием)
+    # Уведомление админу в Telegram (best-effort, строго с HTML-экранированием + быстрые CRM-кнопки)
     if settings.bot_token:
         badge = "Telegram Mini App" if source_channel == "telegram_mini_app" else "Сайт VedBoten"
         utm_line = f"UTM: <code>{html_lib.escape(utm_source or 'direct')}" + (
             f" / {html_lib.escape(utm_campaign)}" if utm_campaign else ""
         ) + "</code>\n"
+        partner_line = (
+            f"Партнёр: <b>{html_lib.escape(partner_name)}</b>"
+            + (f" | RevShare: <code>{commission_rub:,.0f} ₽</code>" if commission_rub > 0 else "")
+            + "\n"
+            if partner_name
+            else ""
+        )
         admin_msg = (
             f"🌐 <b>Новая заявка #{lead_id} ({badge})</b>\n"
             + utm_line
+            + partner_line
             + f"Компания: {html_lib.escape(company_name or '—')} | ИНН: <code>{html_lib.escape(client_inn or '—')}</code>\n"
             f"Контакт: {html_lib.escape(contact)}"
             + (f" (@{html_lib.escape(tg_username)})" if tg_username else "")
@@ -533,6 +547,14 @@ def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
             f"Сделка: {html_lib.escape(f'{amount:,.0f} {currency}' if amount else '—')} | {html_lib.escape(tax_mode)}\n"
             f"Комментарий: {html_lib.escape(comment or '—')}"
         )
+        reply_markup = {
+            "inline_keyboard": [
+                [
+                    {"text": f"📋 Карточка заявки #{lead_id}", "callback_data": f"adm:lead:{lead_id}"},
+                    {"text": "🤝 Фиксация ИНН партнёру", "callback_data": f"adm:card:{lead_id}"},
+                ]
+            ]
+        }
         targets: list[int | str] = list(settings.admin_user_ids)
         if settings.admin_chat_id:
             targets.append(settings.admin_chat_id)
@@ -540,7 +562,7 @@ def _handle_lead(body: dict[str, Any]) -> dict[str, Any]:
             try:
                 httpx.post(
                     f"https://api.telegram.org/bot{settings.bot_token}/sendMessage",
-                    json={"chat_id": target, "text": admin_msg, "parse_mode": "HTML"},
+                    json={"chat_id": target, "text": admin_msg, "parse_mode": "HTML", "reply_markup": reply_markup},
                     timeout=5.0,
                 )
             except Exception as exc:
@@ -601,14 +623,50 @@ def _handle_sign_create(body: dict[str, Any]) -> dict[str, Any]:
     rates = asyncio.run(fetch_cbr_rates())
     fx_rate = rates.rate_for(currency)
     env = create_deal_envelope(body, fx_rate=fx_rate, rates_date=rates.date)
+
+    # Автоматическая запись 3-сторонней сделки в CRM leads, чтобы RevShare и фиксация ИНН не терялись
+    crm_lead_id = 0
+    deal_rub = round(float(env["amount"]) * fx_rate, 2)
+    revshare_rub = round(deal_rub * float(env["revshare_pct"]) / 100.0, 2)
+    utm_source = re.sub(r"[^a-zA-Z0-9_.\-]", "", str(body.get("utm_source") or ""))[:64]
+    utm_campaign = re.sub(r"[^a-zA-Z0-9_.\-]", "", str(body.get("utm_campaign") or ""))[:64]
+    try:
+        storage = get_storage(
+            db_path=settings.db_path,
+            supabase_url=settings.supabase_url,
+            supabase_service_role_key=settings.supabase_service_role_key,
+        )
+        crm_lead_id = storage.add_lead(
+            tg_user_id=0,
+            tg_username="",
+            contact=f"ЭЦП {env['id']} ({env['payer']['director']})",
+            company_name=str(env["payer"]["name"])[:160],
+            amount=float(env["amount"]),
+            currency=str(env["currency"]),
+            tax_mode=str(env["tax_mode"]),
+            channel="esign_3party",
+            comment=f"3-ст. пакет ЭЦП {env['id']} ({env['client_contract_id']}) · RevShare {env['revshare_pct']}%",
+            utm_source=utm_source,
+            utm_campaign=utm_campaign,
+            client_inn=str(env["payer"]["inn"])[:12],
+            partner_name=str(env["partner"]["name"])[:120],
+            deal_amount_rub=deal_rub,
+            commission_rub=revshare_rub,
+        )
+    except Exception as exc:
+        logger.warning("Failed to mirror e-sign envelope %s into leads CRM: %s", env["id"], exc)
+
     _notify_admin_esign(
-        f"✍️ <b>Создан 3-сторонний пакет ЭЦП {html_lib.escape(env['id'])}</b>\n"
+        f"✍️ <b>Создан 3-сторонний пакет ЭЦП {html_lib.escape(env['id'])}</b>"
+        + (f" (CRM лид <code>#{crm_lead_id}</code>)" if crm_lead_id else "")
+        + "\n"
         f"Плательщик: {html_lib.escape(env['payer']['name'])} (ИНН <code>{html_lib.escape(env['payer']['inn'])}</code>)\n"
         f"Партнёр: {html_lib.escape(env['partner']['name'])} (ИНН <code>{html_lib.escape(env['partner']['inn'])}</code>)\n"
-        f"Сумма: {env['amount']:,.0f} {html_lib.escape(env['currency'])} | RevShare: {env['revshare_pct']}%\n"
+        f"Сумма: {env['amount']:,.0f} {html_lib.escape(env['currency'])} ({deal_rub:,.0f} ₽) | "
+        f"RevShare: {env['revshare_pct']}% (<b>{revshare_rub:,.0f} ₽</b>)\n"
         f"Наш агентский договор включён автоматически."
     )
-    return {"ok": True, "envelope": env}
+    return {"ok": True, "envelope": env, "lead_id": crm_lead_id}
 
 
 def _handle_sign_get(body: dict[str, Any]) -> dict[str, Any]:

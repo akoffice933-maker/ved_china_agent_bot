@@ -147,6 +147,32 @@ class Storage:
             cur = conn.execute("UPDATE leads SET status = ? WHERE id = ?", (status, int(lead_id)))
             return cur.rowcount > 0
 
+    def update_lead_details(
+        self,
+        lead_id: int,
+        *,
+        contact: str | None = None,
+        company_name: str | None = None,
+        client_inn: str | None = None,
+    ) -> bool:
+        fields: list[str] = []
+        vals: list[Any] = []
+        if contact is not None and contact.strip():
+            fields.append("contact = ?")
+            vals.append(contact.strip()[:160])
+        if company_name is not None and company_name.strip():
+            fields.append("company_name = ?")
+            vals.append(company_name.strip()[:160])
+        if client_inn is not None and client_inn.strip():
+            fields.append("client_inn = ?")
+            vals.append(client_inn.strip()[:12])
+        if not fields:
+            return False
+        vals.append(int(lead_id))
+        with self._connect() as conn:
+            cur = conn.execute(f"UPDATE leads SET {', '.join(fields)} WHERE id = ?", vals)
+            return cur.rowcount > 0
+
     def update_lead_partner(
         self,
         lead_id: int,

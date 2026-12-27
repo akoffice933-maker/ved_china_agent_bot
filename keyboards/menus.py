@@ -168,6 +168,27 @@ def quote_actions_kb() -> InlineKeyboardMarkup:
     ])
 
 
+def post_calc_cta_kb(include_custom_logistics: bool = False) -> InlineKeyboardMarkup:
+    """Универсальный блок CTA после аналитических расчётов — исключает тупики в воронке."""
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text="🤝 Сравнить 5 экспорт-партнёров КНР", callback_data="ptr:open")],
+    ]
+    if include_custom_logistics:
+        rows.append([InlineKeyboardButton(text="✏️ Рассчитать свою партию", callback_data="logp:custom")])
+    rows.append([InlineKeyboardButton(text="📞 Оставить заявку на сделку", callback_data="lead:from_quote")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_lead_alert_kb(lead_id: int) -> InlineKeyboardMarkup:
+    """Быстрые CRM-кнопки прямо под уведомлением админу о новой заявке."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text=f"📋 Карточка заявки #{lead_id}", callback_data=f"adm:lead:{lead_id}"),
+            InlineKeyboardButton(text="🤝 Фиксация ИНН партнёру", callback_data=f"adm:card:{lead_id}"),
+        ]
+    ])
+
+
 def docs_menu_kb(webapp_url: str = "https://ved-china-agent-bot.vercel.app") -> InlineKeyboardMarkup:
     esign_url = webapp_url.rstrip("/") + "/?tab=esign"
     return InlineKeyboardMarkup(inline_keyboard=[

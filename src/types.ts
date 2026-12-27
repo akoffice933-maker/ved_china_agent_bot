@@ -322,4 +322,14 @@ export interface LeadContext {
   currency?: string
   tax_mode?: string
   summary?: string
+  partner_name?: string
+  deal_amount_rub?: number
+  commission_rub?: number
+}
+
+export interface SignPrefill {
+  partnerId?: string
+  amount?: number
+  currency?: Currency
+  taxMode?: TaxMode
 }

@@ -25,7 +25,7 @@ import { PaymentCalculator } from './components/PaymentCalculator'
 import { FALLBACK_BOOTSTRAP, fetchBootstrap, getUtmParams } from './lib/api'
 import { hapticTap, initTelegramMiniApp, syncTelegramHeaderColor } from './lib/telegram'
 import type { TelegramEnv } from './lib/telegram'
-import type { BootstrapResponse, LeadContext, SignRole } from './types'
+import type { BootstrapResponse, Currency, LeadContext, SignPrefill, SignRole, TaxMode } from './types'
 
 type TabId = 'payment' | 'logistics' | 'breakeven' | 'contour' | 'contracts' | 'esign' | 'faq'
 
@@ -55,16 +55,30 @@ export default function App() {
   })
   const [bootstrap, setBootstrap] = useState<BootstrapResponse>(FALLBACK_BOOTSTRAP)
   const [urlParams] = useState(() => {
-    if (typeof window === 'undefined') return { tab: '', envelope: '', role: '', partner: '' }
+    if (typeof window === 'undefined') {
+      return { tab: '', envelope: '', role: '', partner: '', amount: 0, currency: '', taxMode: '' }
+    }
     const sp = new URLSearchParams(window.location.search)
     return {
       tab: sp.get('tab') || '',
       envelope: sp.get('envelope') || '',
       role: sp.get('role') || '',
       partner: sp.get('partner') || '',
+      amount: Number(sp.get('amount') || 0) || 0,
+      currency: (sp.get('currency') || '').toUpperCase(),
+      taxMode: sp.get('tax_mode') || '',
     }
   })
-  const [selectedPartnerId, setSelectedPartnerId] = useState<string>(urlParams.partner || '')
+  const [signPrefill, setSignPrefill] = useState<SignPrefill>(() => ({
+    partnerId: urlParams.partner || undefined,
+    amount: urlParams.amount > 0 ? urlParams.amount : undefined,
+    currency: (['CNY', 'USD', 'EUR', 'RUB'].includes(urlParams.currency)
+      ? urlParams.currency
+      : undefined) as Currency | undefined,
+    taxMode: (['osno22', 'osno10', 'usn_exempt', 'usn5', 'usn7', 'art150'].includes(urlParams.taxMode)
+      ? urlParams.taxMode
+      : undefined) as TaxMode | undefined,
+  }))
   const [activeTab, setActiveTab] = useState<TabId>(() => {
     if (urlParams.tab === 'esign' || urlParams.envelope) return 'esign'
     if (urlParams.tab === 'logistics') return 'logistics'
@@ -229,8 +243,8 @@ export default function App() {
               dark={dark}
               profiles={bootstrap.cargo_profiles}
               onRequestLead={openLeadWithContext}
-              onPickPartnerForSign={(partnerId) => {
-                setSelectedPartnerId(partnerId)
+              onPickPartnerForSign={(prefill) => {
+                setSignPrefill(prefill)
                 setActiveTab('esign')
                 window.scrollTo({ top: 0, behavior: 'smooth' })
               }}
@@ -249,7 +263,7 @@ export default function App() {
               contracts={bootstrap.contracts || FALLBACK_BOOTSTRAP.contracts || []}
               agentProfile={bootstrap.agent_profile}
               exportPartners={bootstrap.export_partners || []}
-              initialPartnerId={selectedPartnerId || undefined}
+              prefill={signPrefill}
               initialEnvelopeId={urlParams.envelope || undefined}
               initialRole={(urlParams.role as SignRole) || undefined}
             />

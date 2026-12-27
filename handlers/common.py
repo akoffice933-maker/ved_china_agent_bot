@@ -226,8 +226,14 @@ async def lead_comment(message: Message, state: FSMContext, storage: Storage) ->
     targets: list[int | str] = list(settings.admin_user_ids)
     if settings.admin_chat_id:
         targets.append(settings.admin_chat_id)
+    from keyboards.menus import admin_lead_alert_kb
     for target in targets:
         try:
-            await message.bot.send_message(target, admin_msg, parse_mode="HTML")
+            await message.bot.send_message(
+                target,
+                admin_msg,
+                parse_mode="HTML",
+                reply_markup=admin_lead_alert_kb(lead_id),
+            )
         except Exception as exc:
             logger.warning("Failed to notify admin %s about lead #%s: %s", target, lead_id, exc)

@@ -26,13 +26,22 @@ import {
 } from '../lib/cryptopro'
 import type { CryptoProCert } from '../lib/cryptopro'
 import { hapticTap } from '../lib/telegram'
-import type { AgentProfile, ContractMeta, Currency, ExportPartner, SignEnvelope, SignRole, TaxMode } from '../types'
+import type {
+  AgentProfile,
+  ContractMeta,
+  Currency,
+  ExportPartner,
+  SignEnvelope,
+  SignPrefill,
+  SignRole,
+  TaxMode,
+} from '../types'
 
 interface Props {
   contracts: ContractMeta[]
   agentProfile?: AgentProfile
   exportPartners?: ExportPartner[]
-  initialPartnerId?: string
+  prefill?: SignPrefill
   initialEnvelopeId?: string
   initialRole?: SignRole
 }
@@ -76,12 +85,12 @@ export function DigitalSignRoom({
   contracts,
   agentProfile,
   exportPartners = [],
-  initialPartnerId,
+  prefill,
   initialEnvelopeId,
   initialRole,
 }: Props) {
   const clientContracts = contracts.filter((c) => c.id !== 'partner_revshare')
-  const [selectedShortlistId, setSelectedShortlistId] = useState<string>(initialPartnerId || '')
+  const [selectedShortlistId, setSelectedShortlistId] = useState<string>(prefill?.partnerId || '')
 
   // Creation form state
   const [clientContractId, setClientContractId] = useState(clientContracts[0]?.id || 'payment_agent')
@@ -127,15 +136,21 @@ export function DigitalSignRoom({
   const [copiedRole, setCopiedRole] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!initialPartnerId || !exportPartners.length) return
-    const found = exportPartners.find((p) => p.id === initialPartnerId)
-    if (!found) return
-    setSelectedShortlistId(found.id)
-    setPartnerName(`${found.name} (${found.legal_name})`)
-    if (/^\d{10,12}$/.test(found.inn)) setPartnerInn(found.inn)
-    setAgentFeePct(found.buyout_fee_pct)
-    setRevsharePct(found.vedboten_revshare_pct)
-  }, [initialPartnerId, exportPartners])
+    if (!prefill) return
+    if (prefill.amount && prefill.amount > 0) setAmount(prefill.amount)
+    if (prefill.currency) setCurrency(prefill.currency)
+    if (prefill.taxMode) setTaxMode(prefill.taxMode)
+    if (prefill.partnerId && exportPartners.length) {
+      const found = exportPartners.find((p) => p.id === prefill.partnerId)
+      if (found) {
+        setSelectedShortlistId(found.id)
+        setPartnerName(`${found.name} (${found.legal_name})`)
+        if (/^\d{10,12}$/.test(found.inn)) setPartnerInn(found.inn)
+        setAgentFeePct(found.buyout_fee_pct)
+        setRevsharePct(found.vedboten_revshare_pct)
+      }
+    }
+  }, [prefill, exportPartners])
 
   const refreshRecent = async () => {
     try {
